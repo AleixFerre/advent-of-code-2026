@@ -66,7 +66,7 @@ const hasCode = files.some(({ file }) => file);
             <span class="speed-label" data-speed-label>1.00×</span>
           </label>
           <label class="auto" data-auto-wrap hidden>
-            <input type="checkbox" checked data-auto />
+            <input type="checkbox" role="switch" checked data-auto />
             Auto
           </label>
           <button type="button" class="icon outlined" data-run aria-label="Restart">
@@ -89,6 +89,13 @@ const hasCode = files.some(({ file }) => file);
       tabindex="0"
       data-splitter
     >
+      <span class="grip" aria-hidden="true">
+        <svg width="3" height="15" viewBox="0 0 3 15">
+          <circle cx="1.5" cy="1.5" r="1.1"></circle>
+          <circle cx="1.5" cy="7.5" r="1.1"></circle>
+          <circle cx="1.5" cy="13.5" r="1.1"></circle>
+        </svg>
+      </span>
     </div>
     <div class="code-head">
       {
@@ -144,7 +151,7 @@ const hasCode = files.some(({ file }) => file);
     min-height: 100%;
     display: grid;
     /* --code-width is set by dragging the splitter; the clamp keeps both panes usable. */
-    grid-template-columns: minmax(0, 1fr) clamp(300px, var(--code-width, 27rem), 70%);
+    grid-template-columns: minmax(0, 1fr) clamp(300px, var(--code-width, 27rem), 40vw);
   }
 
   .main {
@@ -193,20 +200,110 @@ const hasCode = files.some(({ file }) => file);
     color: var(--muted);
   }
 
+  /* Fallback look: native select without the OS chrome, own chevron. */
   .options :global(select) {
-    min-height: 40px;
-    padding: 0 10px;
+    appearance: none;
+    min-height: 36px;
+    padding: 0 32px 0 12px;
     font: inherit;
     font-size: 14px;
     color: var(--text);
-    background: var(--surface);
+    background: var(--surface)
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='%238f8aa3' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+      no-repeat right 10px center / 12px;
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-sm);
+    cursor: pointer;
+    transition: border-color 0.12s, box-shadow 0.12s;
+  }
+
+  .options :global(select:hover) {
+    border-color: var(--faint);
+  }
+
+  /* Soft ring instead of the thick global outline. */
+  .options :global(select:focus-visible) {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--ink-tint);
+  }
+
+  /* Separate rule: browsers without :open would drop the whole list. */
+  .options :global(select:open) {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--ink-tint);
+  }
+
+  /* Browsers with customizable selects also get a styled dropdown list. */
+  @supports (appearance: base-select) {
+    .options :global(select),
+    .options :global(select::picker(select)) {
+      appearance: base-select;
+    }
+
+    .options :global(select) {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding-right: 10px;
+      background-image: none;
+    }
+
+    .options :global(select::picker-icon) {
+      color: var(--faint);
+      transition: rotate 0.15s;
+    }
+
+    .options :global(select:open::picker-icon) {
+      rotate: 180deg;
+    }
+
+    .options :global(select::picker(select)) {
+      margin-top: 6px;
+      padding: 4px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      box-shadow: 0 8px 24px rgb(30 27 46 / 0.12);
+    }
+
+    .options :global(option) {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 7px 10px;
+      border-radius: 6px;
+      font-size: 14px;
+      color: var(--text);
+      cursor: pointer;
+    }
+
+    /* Hover is a neutral grey wash; selection is accent text plus a check,
+       never a background, so the two can't be confused. */
+    .options :global(option:hover),
+    .options :global(option:focus-visible) {
+      outline: none;
+      background: color-mix(in srgb, var(--text) 6%, transparent);
+    }
+
+    .options :global(option:checked) {
+      color: var(--accent);
+      font-weight: 500;
+    }
+
+    .options :global(option::checkmark) {
+      order: 1;
+      margin-left: auto;
+      color: var(--accent);
+    }
   }
 
   /* --- canvas card ---------------------------------------------------------- */
 
+  /* The card grows to fill the main column, and the canvas takes whatever
+     height the player leaves, so there is no dead space under the controls. */
   .card {
+    flex: 1 1 auto;
     display: flex;
     flex-direction: column;
     background: var(--surface);
@@ -218,8 +315,10 @@ const hasCode = files.some(({ file }) => file);
   canvas {
     display: block;
     width: 100%;
-    aspect-ratio: 3 / 2;
-    max-height: 72vh;
+    /* Explicit min-height: the automatic one would follow the canvas's
+       backing-store size, which the controller rescales on every resize. */
+    flex: 1 1 0;
+    min-height: 320px;
     font-family: var(--font-mono);
     background-color: var(--surface);
     background-image: radial-gradient(var(--grid-dot) 1px, transparent 1.2px);
@@ -228,6 +327,8 @@ const hasCode = files.some(({ file }) => file);
   }
 
   .player {
+    /* Unfilled track, shared by the timeline, the speed slider and the switch. */
+    --track: #e4e1ee;
     padding: 14px 18px 12px;
     display: flex;
     flex-direction: column;
@@ -257,7 +358,7 @@ const hasCode = files.some(({ file }) => file);
     position: relative;
     height: 4px;
     border-radius: 2px;
-    background: #e4e1ee;
+    background: var(--track);
     overflow: hidden;
     transition: height 0.12s;
   }
@@ -285,7 +386,9 @@ const hasCode = files.some(({ file }) => file);
     color: var(--accent);
   }
 
-  .chapters:hover .segments :global(.bar) {
+  /* Set from the pointer position: the seek input covers the segments, so
+     :hover can't tell which one is under the pointer. */
+  .segments :global(.segment.hovered .bar) {
     height: 6px;
   }
 
@@ -409,16 +512,116 @@ const hasCode = files.some(({ file }) => file);
     color: var(--text);
   }
 
+  /* Speed slider drawn like the timeline: thin track filled with ink up to
+     the thumb, round accent thumb with a surface ring. `--p` (0 to 1) is the
+     thumb position, set by the controller; the fill stops at the thumb's
+     centre, which travels between 7px and 100% - 7px. */
   .speed input {
+    --p: 0;
+    appearance: none;
     width: 110px;
-    accent-color: var(--accent);
+    height: 20px;
+    margin: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .speed input::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 2px;
+    background: linear-gradient(to right, var(--accent) calc(7px + (100% - 14px) * var(--p)), var(--track) 0);
+    transition: height 0.12s;
+  }
+
+  .speed input::-moz-range-track {
+    height: 4px;
+    border-radius: 2px;
+    background: linear-gradient(to right, var(--accent) calc(7px + (100% - 14px) * var(--p)), var(--track) 0);
+    transition: height 0.12s;
+  }
+
+  .speed input:hover::-webkit-slider-runnable-track {
+    height: 6px;
+  }
+
+  .speed input:hover::-moz-range-track {
+    height: 6px;
+  }
+
+  /* Re-centred on the thicker track ((6 - 14) / 2). */
+  .speed input:hover::-webkit-slider-thumb {
+    margin-top: -4px;
+  }
+
+  .speed input::-webkit-slider-thumb {
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    /* Centred on the 4px track ((4 - 14) / 2). */
+    margin-top: -5px;
+    border: none;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 3px var(--surface);
+  }
+
+  .speed input::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    border: none;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 3px var(--surface);
+  }
+
+  .speed input:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 4px;
+    border-radius: 4px;
+  }
+
+  /* Auto as a small switch in the same track and ink colours. */
+  .auto {
+    cursor: pointer;
   }
 
   .auto input {
-    width: 16px;
+    appearance: none;
+    position: relative;
+    flex: none;
+    width: 28px;
     height: 16px;
     margin: 0;
-    accent-color: var(--accent);
+    border-radius: 999px;
+    background: var(--track);
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+
+  .auto input::before {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--surface);
+    box-shadow: 0 1px 2px rgb(30 27 46 / 0.2);
+    transition: translate 0.15s;
+  }
+
+  .auto input:checked {
+    background: var(--accent);
+  }
+
+  .auto input:checked::before {
+    translate: 12px 0;
+  }
+
+  .auto input:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
 
   .speed-label {
@@ -438,11 +641,12 @@ const hasCode = files.some(({ file }) => file);
     border-left: 1px solid var(--border);
   }
 
-  /* Drag handle straddling the code panel's left border. */
+  /* Drag handle filling the main column's right padding (24px), with its
+     line drawn down the middle of that gap rather than on the code border. */
   .splitter {
     position: absolute;
-    inset: 0 auto 0 -5px;
-    width: 9px;
+    inset: 0 auto 0 -24px;
+    width: 24px;
     z-index: 1;
     cursor: col-resize;
     touch-action: none;
@@ -451,7 +655,7 @@ const hasCode = files.some(({ file }) => file);
   .splitter::after {
     content: "";
     position: absolute;
-    inset: 0 auto 0 4px;
+    inset: 0 auto 0 calc(50% - 0.5px);
     width: 1px;
     background: transparent;
     transition: background 0.12s, box-shadow 0.12s;
@@ -460,12 +664,39 @@ const hasCode = files.some(({ file }) => file);
   .splitter:hover::after,
   .splitter[data-dragging]::after,
   .splitter:focus-visible::after {
-    background: var(--accent);
-    box-shadow: 0 0 0 1px var(--accent);
+    /* Softened accent so the line hints rather than shouts. */
+    background: color-mix(in srgb, var(--accent) 45%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 20%, transparent);
   }
 
   .splitter:focus-visible {
     outline: none;
+  }
+
+  /* VS Code style grip: three faint dots in the middle of the gap, hinting
+     that the panel can be resized. Sticky keeps it around the middle of the
+     viewport however tall the stage gets. */
+  .grip {
+    position: sticky;
+    top: calc(50vh - 7px);
+    display: block;
+    width: 3px;
+    height: 15px;
+    margin: 0 auto;
+    color: var(--faint);
+    transition: opacity 0.12s;
+  }
+
+  .grip svg {
+    display: block;
+    fill: currentColor;
+  }
+
+  /* While active the accent line takes over, so the dots step aside. */
+  .splitter:hover .grip,
+  .splitter[data-dragging] .grip,
+  .splitter:focus-visible .grip {
+    opacity: 0;
   }
 
   .stage:has(.splitter[data-dragging]) {
@@ -587,6 +818,19 @@ const hasCode = files.some(({ file }) => file);
 
     .splitter {
       display: none;
+    }
+
+    /* Stacked above the code there is no column height to fill, so the
+       canvas goes back to a fixed shape. */
+    .card {
+      flex: none;
+    }
+
+    canvas {
+      flex: none;
+      min-height: 0;
+      aspect-ratio: 3 / 2;
+      max-height: 72vh;
     }
 
     .code {

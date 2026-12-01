@@ -653,9 +653,17 @@ function draw(scene: Scene, t: number) {
 
   drawFormula(scene, t, cam);
 
-  if (t < schedule.accEnd) scene.status(`${landed} / ${n} numbers`);
-  else if (t < schedule.resultEnd) scene.status(`${model.buckets.length} distinct`);
-  else scene.status(`Answer: ${model.product.toLocaleString("en-US")}`);
+  scene.status(statusAt(model, schedule, t, landed));
+}
+
+/** Status line for the current phase, one message per chapter. */
+function statusAt(model: Day1Model, schedule: Schedule, t: number, landed: number): string {
+  const values = model.buckets.length;
+  if (t < schedule.accEnd) return `${landed} / ${model.numbers.length} numbers`;
+  if (t < schedule.pickStart) return `Sorting ${values} values by count`;
+  if (t < schedule.mulStart) return `Picked 3 of ${values} values`;
+  if (t < schedule.mulEnd) return "Multiplying";
+  return `Answer: ${model.product.toLocaleString("en-US")}`;
 }
 
 // --- player chapters and code trace ------------------------------------------
@@ -719,19 +727,41 @@ function trace(model: Day1Model, schedule: Schedule, t: number): Trace {
 
 // --- entry point -----------------------------------------------------------------
 
+/** Everything in the scene that depends on the canvas size. */
+function layout(model: Day1Model, width: number, height: number) {
+  const grid = fitGrid(model.buckets.length, model.maxCount, {
+    x: PAD,
+    y: GRID_TOP,
+    w: width - 2 * PAD,
+    h: height - GRID_TOP - PAD,
+  });
+  const zoom = fitZoom(grid, model.picked.length, {
+    x: PAD,
+    y: GRID_TOP,
+    w: width - 2 * PAD,
+    h: height - GRID_TOP - PAD - FORMULA_SPACE,
+  });
+  return { width, height, grid, zoom };
+}
+
+/** "15 numbers", "2,000 numbers": how many numbers an input holds. */
+function countLabel(input: string): string {
+  return `${parseNumbers(input).length.toLocaleString("en-US")} numbers`;
+}
+
 export default defineVisualization({
   options: [
     {
       id: "version",
       label: "Input",
       choices: [
-        { value: "small", label: "Sample · 15 numbers" },
-        { value: "full", label: "Full input", needsInput: true },
+        { value: "small", label: `Sample · ${countLabel(sample)}` },
+        { value: "full", label: (input) => `Full input · ${countLabel(input)}`, needsInput: true },
       ],
     },
   ],
 
-  run({ canvas, ctx, width, height, input, part, options, play, status }) {
+  run({ canvas, ctx, width, height, input, part, options, play, status, onResize }) {
     const version: Version = options.version === "full" ? "full" : "small";
     const numbers = parseNumbers(version === "small" ? sample : input);
     if (numbers.length === 0) {
@@ -744,34 +774,22 @@ export default defineVisualization({
     const schedule = createSchedule(numbers.length, pace);
     const tapeBox = version === "small" ? { w: 52, h: 30 } : { w: 40, h: 24 };
     const tapeX = PAD + 64;
-    const grid = fitGrid(model.buckets.length, model.maxCount, {
-      x: PAD,
-      y: GRID_TOP,
-      w: width - 2 * PAD,
-      h: height - GRID_TOP - PAD,
-    });
 
     const scene: Scene = {
       ctx,
-      width,
-      height,
       theme: readTheme(canvas, ctx),
       model,
       part,
       schedule,
-      grid,
-      zoom: fitZoom(grid, model.picked.length, {
-        x: PAD,
-        y: GRID_TOP,
-        w: width - 2 * PAD,
-        h: height - GRID_TOP - PAD - FORMULA_SPACE,
-      }),
+      ...layout(model, width, height),
       tape: { x: tapeX, y: TAPE_Y, w: tapeBox.w, h: tapeBox.h, pitch: tapeBox.w + 6 },
       members: model.buckets.map(() => []),
       lineScale: 1,
       status,
     };
     model.bucketOf.forEach((b, i) => scene.members[b]!.push(i));
+    // Positions only depend on the size, so a resize just lays the scene out again.
+    onResize((size) => Object.assign(scene, layout(model, size.width, size.height)));
 
     const timeline: Timeline = {
       duration: schedule.duration,

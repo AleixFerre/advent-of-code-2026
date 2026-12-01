@@ -79,7 +79,9 @@ The selector always shows `TOTAL_DAYS` (see `src/domain/calendar.ts`): days with
    });
    ```
 
-A run is replaced (its `signal` aborted and its cleanup called) when the part, an option or the canvas size changes, or when **Restart** is pressed.
+A run is replaced (its `signal` aborted and its cleanup called) when the part or an option changes, or when **Restart** is pressed.
+
+Resizing the canvas doesn't restart the run. The canvas is refitted immediately (so it never looks stretched) and every handler registered with `onResize(({ width, height }) => …)` gets the new size; recompute the layout there. A timeline is then redrawn at its current time. Visualizations that register no handler are simply re-run on resize.
 
 ### Options
 
@@ -117,6 +119,14 @@ Mark choices that need the full input with `needsInput: true`; the stage hides t
 ```ts
 choices: [{ value: "small", label: "Sample" }, { value: "full", label: "Full input", needsInput: true }],
 ```
+
+A `label` can also be a function of the full input, to describe it (only called when the choice is offered):
+
+```ts
+{ value: "full", label: (input) => `Full input · ${parseNumbers(input).length} numbers`, needsInput: true }
+```
+
+Each select keeps the width of its widest choice, so switching never shifts the layout.
 
 ## Deploying under a sub-path
 

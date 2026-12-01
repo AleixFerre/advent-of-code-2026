@@ -1,6 +1,7 @@
 /**
  * Run lifecycle of a day's visualization: every run gets a fresh surface and
  * `VizContext`, and replacing a run aborts the previous one and calls its cleanup.
+ * A resize keeps the run going: the surface is refitted and the run told.
  */
 import { normalizeInput, type Part } from "../domain/day";
 import {
@@ -36,6 +37,11 @@ export interface VisualizationRunner {
   run(request: RunRequest): Promise<void>;
   /** Aborts the current run and calls its cleanup. */
   stop(): void;
+  /**
+   * Fits the surface to its new size and lets the current run adapt to it
+   * without restarting (re-runs visualizations that don't handle resizes).
+   */
+  resize(): void;
 }
 
 export function createVisualizationRunner(deps: RunnerDeps): VisualizationRunner {
@@ -43,12 +49,35 @@ export function createVisualizationRunner(deps: RunnerDeps): VisualizationRunner
   const options = visualization?.options ?? [];
   let controller: AbortController | undefined;
   let cleanup: Cleanup | void;
+  /** Last request run, to re-run it on resize when the visualization can't adapt. */
+  let current: RunRequest | undefined;
+  /** Message shown instead of a run, redrawn on resize. */
+  let message: string | undefined;
+  let resizeHandlers: ((size: { width: number; height: number }) => void)[] = [];
 
   function stop() {
     controller?.abort();
     controller = undefined;
     cleanup?.();
     cleanup = undefined;
+    resizeHandlers = [];
+  }
+
+  function resize() {
+    if (message !== undefined) return surface.showMessage(message);
+    if (!controller || !current) return;
+    if (resizeHandlers.length === 0) {
+      void run(current);
+      return;
+    }
+    const { width, height } = surface.prepare();
+    try {
+      for (const handler of resizeHandlers) handler({ width, height });
+      playback.redraw();
+    } catch (error) {
+      console.error(error);
+      status(`Error: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   /** Why this request can't run, if it can't. */
@@ -76,8 +105,9 @@ export function createVisualizationRunner(deps: RunnerDeps): VisualizationRunner
   async function run(request: RunRequest) {
     stop();
     status("");
+    current = request;
 
-    const message = blocker(request);
+    message = blocker(request);
     if (message !== undefined || !visualization) {
       surface.showMessage(message ?? "");
       return;
@@ -91,6 +121,9 @@ export function createVisualizationRunner(deps: RunnerDeps): VisualizationRunner
       input: normalizeInput(request.input),
       part: request.part,
       signal: ac.signal,
+      onResize(handler) {
+        if (!ac.signal.aborted) resizeHandlers.push(handler);
+      },
       loop: (frame) => loop(ac.signal, frame),
       status(text) {
         if (!ac.signal.aborted) status(text);
@@ -112,5 +145,5 @@ export function createVisualizationRunner(deps: RunnerDeps): VisualizationRunner
     }
   }
 
-  return { options, run, stop };
+  return { options, run, stop, resize };
 }

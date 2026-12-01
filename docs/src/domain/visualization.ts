@@ -11,14 +11,22 @@ export interface VizContext {
   canvas: HTMLCanvasElement;
   /** 2D context, already scaled to devicePixelRatio. Draw in CSS pixels. */
   ctx: CanvasRenderingContext2D;
-  /** Canvas size in CSS pixels. */
+  /** Canvas size in CSS pixels when the run starts (see `onResize` for later sizes). */
   width: number;
   height: number;
   /** The day's full puzzle input ("" when this build doesn't have it), with `\n` line endings. */
   input: string;
   part: Part;
-  /** Aborted whenever the run is replaced (new part, input, resize...). */
+  /** Aborted whenever the run is replaced (new part, option, Restart...). */
   signal: AbortSignal;
+  /**
+   * Called every time the canvas changes size, with the new size in CSS
+   * pixels. The canvas has already been resized (and cleared); `ctx` is the
+   * same context, rescaled. A playing timeline is redrawn right after, so a
+   * timeline visualization only has to recompute its layout here.
+   * Visualizations that never register a handler are re-run on resize instead.
+   */
+  onResize(handler: (size: { width: number; height: number }) => void): void;
   /**
    * requestAnimationFrame loop that stops automatically when `signal` aborts.
    * Return `false` from `frame` to stop it earlier. `dt` is in milliseconds
@@ -78,19 +86,42 @@ export interface VizOption {
 
 export interface VizChoice {
   value: string;
-  label: string;
+  /**
+   * Text shown in the select. A function receives the day's full input, for
+   * labels that describe it (e.g. how many numbers it has); it is only called
+   * on choices that can be offered, so `needsInput` ones always get the input.
+   */
+  label: string | ((input: string) => string);
   /** Only offered when the day's full input is available (never in production builds). */
   needsInput?: boolean;
 }
 
-/** Drops the choices that need the full input when there is none, and options left empty. */
-export function availableOptions(options: readonly VizOption[], hasInput: boolean): VizOption[] {
+/** An option as the UI renders it: only offerable choices, labels resolved. */
+export interface OfferedOption {
+  id: string;
+  label: string;
+  choices: { value: string; label: string }[];
+}
+
+/**
+ * Drops the choices that need the full input when there is none (and options
+ * left empty), and resolves the labels that depend on the input.
+ */
+export function availableOptions(options: readonly VizOption[], input: string | undefined): OfferedOption[] {
   return options
-    .map((option) => ({ ...option, choices: option.choices.filter((c) => hasInput || !c.needsInput) }))
+    .map((option) => ({
+      id: option.id,
+      label: option.label,
+      choices: option.choices
+        .filter((c) => input !== undefined || !c.needsInput)
+        .map((c) => ({ value: c.value, label: typeof c.label === "function" ? c.label(input ?? "") : c.label })),
+    }))
     .filter((option) => option.choices.length > 0);
 }
 
-export function defaultOptions(options: readonly VizOption[]): Record<string, string> {
+export function defaultOptions(
+  options: readonly { id: string; choices: readonly { value: string }[] }[],
+): Record<string, string> {
   return Object.fromEntries(
     options.filter((o) => o.choices.length > 0).map((o) => [o.id, o.choices[0]!.value]),
   );

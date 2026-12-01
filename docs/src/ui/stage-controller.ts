@@ -8,7 +8,7 @@ import { MAX_SPEED, MIN_SPEED, type Playback, type PlaybackState } from "../appl
 import type { StatusReporter } from "../application/ports";
 import type { VisualizationRunner } from "../application/visualization-runner";
 import type { Part } from "../domain/day";
-import { availableOptions, defaultOptions, type VizOption } from "../domain/visualization";
+import { availableOptions, defaultOptions, type OfferedOption } from "../domain/visualization";
 
 export interface StageDeps {
   inputs: InputService;
@@ -19,14 +19,6 @@ export interface StageDeps {
   ): Promise<{ runner: VisualizationRunner; playback: Playback }>;
 }
 
-function debounce<A extends unknown[]>(fn: (...args: A) => void, ms: number) {
-  let id: ReturnType<typeof setTimeout> | undefined;
-  return (...args: A) => {
-    clearTimeout(id);
-    id = setTimeout(() => fn(...args), ms);
-  };
-}
-
 function isTyping(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && Boolean(target.closest("input, select, [contenteditable]"));
 }
@@ -34,26 +26,49 @@ function isTyping(target: EventTarget | null): boolean {
 /** Renders one labelled `<select>` per option and reports changes. */
 function renderOptions(
   container: HTMLElement,
-  options: readonly VizOption[],
+  options: readonly OfferedOption[],
   values: Record<string, string>,
   onChange: () => void,
 ) {
+  const selects = options.map((option) => {
+    const select = document.createElement("select");
+    for (const choice of option.choices) {
+      select.append(new Option(choice.label, choice.value, false, choice.value === values[option.id]));
+    }
+    select.addEventListener("change", () => {
+      values[option.id] = select.value;
+      onChange();
+    });
+    return select;
+  });
   container.replaceChildren(
-    ...options.map((option) => {
+    ...options.map((option, i) => {
       const label = document.createElement("label");
-      const select = document.createElement("select");
-      for (const choice of option.choices) {
-        select.append(new Option(choice.label, choice.value, false, choice.value === values[option.id]));
-      }
-      select.addEventListener("change", () => {
-        values[option.id] = select.value;
-        onChange();
-      });
-      label.append(`${option.label} `, select);
+      label.append(`${option.label} `, selects[i]!);
       return label;
     }),
   );
   container.hidden = options.length === 0;
+
+  // Customizable selects size to the chosen option; pin each one to its
+  // widest choice so switching never shifts the layout. Re-measured once the
+  // web fonts are in, since they change the text widths.
+  const pin = () => selects.forEach(pinWidth);
+  pin();
+  document.fonts?.ready.then(pin);
+}
+
+/** Fixes a select's width to the widest of its choices. */
+function pinWidth(select: HTMLSelectElement) {
+  const chosen = select.selectedIndex;
+  select.style.width = "";
+  let widest = 0;
+  for (let i = 0; i < select.options.length; i++) {
+    select.selectedIndex = i;
+    widest = Math.max(widest, select.getBoundingClientRect().width);
+  }
+  select.selectedIndex = chosen;
+  if (widest > 0) select.style.width = `${Math.ceil(widest)}px`;
 }
 
 const formatSpeed = (speed: number) => `${speed < 10 ? speed.toFixed(2) : Math.round(speed)}×`;
@@ -120,6 +135,25 @@ function bindTransport(root: HTMLElement, playback: Playback) {
     resumeAfterScrub = false;
   });
 
+  // Grows only the chapter under the pointer. The (invisible) seek input sits
+  // on top of the segments, so the pointer is matched against their boxes;
+  // a pointer in the gap between two goes to the nearest one.
+  const hoverAt = (x: number | undefined) => {
+    const segments = [...segmentsEl.children] as HTMLElement[];
+    let hovered: HTMLElement | undefined;
+    if (x !== undefined) {
+      let best = Infinity;
+      for (const segment of segments) {
+        const { left, right } = segment.getBoundingClientRect();
+        const distance = x < left ? left - x : x > right ? x - right : 0;
+        if (distance < best) [best, hovered] = [distance, segment];
+      }
+    }
+    for (const segment of segments) segment.classList.toggle("hovered", segment === hovered);
+  };
+  seek.addEventListener("pointermove", (event) => hoverAt(event.clientX));
+  seek.addEventListener("pointerleave", () => hoverAt(undefined));
+
   speed.addEventListener("input", () => playback.setSpeed(2 ** Number(speed.value)));
   auto.addEventListener("change", () => playback.setAutoSpeed(auto.checked));
 
@@ -166,6 +200,8 @@ function bindTransport(root: HTMLElement, playback: Playback) {
       `${chapter ? `${chapter.label}, ` : ""}${Math.round((state.position / (state.length || 1)) * 100)}%`,
     );
     speed.value = String(Math.log2(state.speed));
+    const min = Number(speed.min);
+    speed.style.setProperty("--p", String((Math.log2(state.speed) - min) / (Number(speed.max) - min)));
     speedLabel.textContent = formatSpeed(state.speed);
     auto.checked = state.autoSpeed;
   });
@@ -218,8 +254,8 @@ function bindCode(root: HTMLElement, playback: Playback, getPart: () => Part) {
 
 const CODE_WIDTH_KEY = "aoc:code-width";
 const MIN_CODE_WIDTH = 300;
-/** Mirrors the clamp on `.stage`'s grid columns. */
-const MAX_CODE_SHARE = 0.7;
+/** Share of the viewport width the code panel may take; mirrors the clamp on `.stage`'s grid columns (40vw). */
+const MAX_CODE_SHARE = 0.4;
 
 /**
  * Lets the splitter on the code panel's left edge resize it (drag, arrow keys,
@@ -230,13 +266,14 @@ function bindSplitter(root: HTMLElement) {
   const panel = root.querySelector<HTMLElement>(".code");
   if (!splitter || !panel) return;
 
-  const clamp = (width: number) =>
-    Math.round(Math.min(Math.max(width, MIN_CODE_WIDTH), root.clientWidth * MAX_CODE_SHARE));
+  // Same order as CSS clamp(): the minimum wins when the viewport is too narrow.
+  const maxWidth = () => Math.max(MIN_CODE_WIDTH, window.innerWidth * MAX_CODE_SHARE);
+  const clamp = (width: number) => Math.round(Math.max(Math.min(width, maxWidth()), MIN_CODE_WIDTH));
 
   const sync = () => {
     const width = Math.round(panel.getBoundingClientRect().width);
     splitter.setAttribute("aria-valuemin", String(MIN_CODE_WIDTH));
-    splitter.setAttribute("aria-valuemax", String(Math.round(root.clientWidth * MAX_CODE_SHARE)));
+    splitter.setAttribute("aria-valuemax", String(Math.round(maxWidth())));
     splitter.setAttribute("aria-valuenow", String(width));
   };
 
@@ -262,15 +299,20 @@ function bindSplitter(root: HTMLElement) {
   sync();
   new ResizeObserver(sync).observe(panel);
 
+  // Distance between the pointer and the panel edge when the drag starts, so
+  // the panel doesn't jump when grabbing the handle away from the border.
+  let grabOffset = 0;
   splitter.addEventListener("pointerdown", (event) => {
     if (event.button !== 0) return;
     event.preventDefault();
+    grabOffset = panel.getBoundingClientRect().left - event.clientX;
     splitter.setPointerCapture(event.pointerId);
     splitter.toggleAttribute("data-dragging", true);
   });
   splitter.addEventListener("pointermove", (event) => {
     if (!splitter.hasPointerCapture(event.pointerId)) return;
-    root.style.setProperty("--code-width", `${clamp(root.getBoundingClientRect().right - event.clientX)}px`);
+    const width = root.getBoundingClientRect().right - (event.clientX + grabOffset);
+    root.style.setProperty("--code-width", `${clamp(width)}px`);
   });
   const endDrag = (event: PointerEvent) => {
     if (!splitter.hasAttribute("data-dragging")) return;
@@ -308,7 +350,7 @@ export async function mountStage(root: HTMLElement, { inputs, createStageService
   });
   let part: Part = 1;
   const input = await inputs.load(day);
-  const offered = availableOptions(runner.options, input !== undefined);
+  const offered = availableOptions(runner.options, input);
   const options = defaultOptions(offered);
 
   const run = () => runner.run({ input: input ?? "", part, options });
@@ -336,17 +378,19 @@ export async function mountStage(root: HTMLElement, { inputs, createStageService
 
   runButton.addEventListener("click", run);
 
-  // Re-run when the canvas changes size, so visualizations can assume a fixed size.
-  // The observer's first callback also triggers the initial run.
+  // The observer's first callback starts the initial run; later ones refit the
+  // canvas right away (before the next paint, so it never shows stretched)
+  // and let the run adapt without going back to the start.
   let lastSize = "";
-  const onResize = debounce(() => {
+  new ResizeObserver(() => {
     const { width, height } = canvas.getBoundingClientRect();
     const size = `${Math.round(width)}x${Math.round(height)}`;
     if (size === lastSize) return;
+    const first = lastSize === "";
     lastSize = size;
-    run();
-  }, 150);
-  new ResizeObserver(onResize).observe(canvas);
+    if (first) run();
+    else runner.resize();
+  }).observe(canvas);
 
   window.addEventListener("pagehide", () => runner.stop());
 }

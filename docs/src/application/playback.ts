@@ -53,6 +53,8 @@ export interface Playback {
   /** Shows `timeline` and starts playing it; unloads it when `signal` aborts. */
   load(timeline: Timeline, signal: AbortSignal): void;
   unload(): void;
+  /** Draws the current instant again, e.g. after the surface was resized. */
+  redraw(): void;
   play(): void;
   pause(): void;
   toggle(): void;
@@ -233,6 +235,10 @@ export function createPlayback(frames: FrameScheduler): Playback {
       playing = false;
       time = 0;
       emit();
+    },
+
+    redraw() {
+      timeline?.draw(time);
     },
 
     play() {
