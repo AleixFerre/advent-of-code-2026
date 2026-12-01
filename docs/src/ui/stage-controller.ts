@@ -1,11 +1,11 @@
 /**
  * Binds the stage's DOM (part toggle, options, buttons,
- * chaptered player, code panel, resizes) to the input service, the
- * visualization runner and the playback. Holds no business rules.
+ * chaptered player, volume, code panel, resizes) to the input service, the
+ * visualization runner, the playback and the sound player. Holds no business rules.
  */
 import type { InputService } from "../application/inputs";
 import { MAX_SPEED, MIN_SPEED, type Playback, type PlaybackState } from "../application/playback";
-import type { StatusReporter } from "../application/ports";
+import type { SoundPlayer, StatusReporter } from "../application/ports";
 import type { VisualizationRunner } from "../application/visualization-runner";
 import type { Part } from "../domain/day";
 import { availableOptions, defaultOptions, type OfferedOption } from "../domain/visualization";
@@ -16,7 +16,7 @@ export interface StageDeps {
     day: number,
     canvas: HTMLCanvasElement,
     status: StatusReporter,
-  ): Promise<{ runner: VisualizationRunner; playback: Playback }>;
+  ): Promise<{ runner: VisualizationRunner; playback: Playback; sound: SoundPlayer }>;
 }
 
 function isTyping(target: EventTarget | null): boolean {
@@ -252,6 +252,94 @@ function bindCode(root: HTMLElement, playback: Playback, getPart: () => Part) {
   });
 }
 
+const VOLUME_KEY = "aoc:volume";
+const MUTED_KEY = "aoc:muted";
+const DEFAULT_VOLUME = 0.6;
+
+/**
+ * Wires the mute button (also <kbd>M</kbd>) and the volume slider. Both are
+ * remembered. While muted the slider shows 0; unmuting brings the volume back.
+ *
+ * Until the browser allows audio (a fresh load needs a click or key press),
+ * the button pulses as a hint; the gesture that turns sound on never mutes.
+ */
+function bindVolume(root: HTMLElement, sound: SoundPlayer) {
+  const button = root.querySelector<HTMLButtonElement>("[data-mute]")!;
+  const slider = root.querySelector<HTMLInputElement>("[data-volume]")!;
+  let volume = DEFAULT_VOLUME;
+  let muted = false;
+  // Audio unlocks while the gesture is being dispatched; noted a task later so
+  // the click or key press that unlocked it can still tell it did.
+  let unlocked = sound.isUnlocked();
+  let pressedWhileLocked = false;
+  try {
+    const saved = localStorage.getItem(VOLUME_KEY);
+    if (saved !== null && Number.isFinite(Number(saved))) volume = Math.min(1, Math.max(0, Number(saved)));
+    muted = localStorage.getItem(MUTED_KEY) === "1";
+  } catch {
+    /* storage unavailable: defaults */
+  }
+
+  const apply = (remember = true) => {
+    sound.setVolume(volume);
+    sound.setMuted(muted);
+    const silent = muted || volume === 0;
+    const shown = muted ? 0 : volume;
+    slider.value = String(shown);
+    slider.style.setProperty("--p", String(shown));
+    slider.setAttribute("aria-valuetext", silent ? "Muted" : `${Math.round(volume * 100)}%`);
+    button.toggleAttribute("data-muted", silent);
+    button.toggleAttribute("data-quiet", !silent && volume < 0.5);
+    const locked = !unlocked && !silent;
+    button.toggleAttribute("data-locked", locked);
+    button.setAttribute("aria-label", locked ? "Turn sound on" : silent ? "Unmute" : "Mute");
+    button.title = locked ? "Sound starts with your first click or key press" : silent ? "Unmute (M)" : "Mute (M)";
+    if (!remember) return;
+    try {
+      localStorage.setItem(VOLUME_KEY, String(volume));
+      localStorage.setItem(MUTED_KEY, muted ? "1" : "0");
+    } catch {
+      /* storage unavailable: just not remembered */
+    }
+  };
+
+  const toggle = () => {
+    // This press is what turned the sound on: that's what was wanted, not muting.
+    const unlocking = pressedWhileLocked || !unlocked;
+    pressedWhileLocked = false;
+    if (unlocking && !muted && volume > 0) return;
+    if (muted || volume === 0) {
+      muted = false;
+      if (volume === 0) volume = DEFAULT_VOLUME;
+    } else {
+      muted = true;
+    }
+    apply();
+  };
+
+  button.addEventListener("pointerdown", () => (pressedWhileLocked = !unlocked));
+  button.addEventListener("click", toggle);
+  sound.onUnlock(() =>
+    setTimeout(() => {
+      unlocked = true;
+      apply(false);
+    }),
+  );
+  slider.addEventListener("input", () => {
+    volume = Number(slider.value);
+    muted = false;
+    apply();
+  });
+  // A coin on release, to hear the new level.
+  slider.addEventListener("change", () => sound.play("coin", { gain: 0.8 }));
+  document.addEventListener("keydown", (event) => {
+    if (event.key.toLowerCase() !== "m" || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (isTyping(event.target)) return;
+    toggle();
+  });
+  apply(false);
+}
+
 const CODE_WIDTH_KEY = "aoc:code-width";
 const MIN_CODE_WIDTH = 300;
 /** Share of the viewport width the code panel may take; mirrors the clamp on `.stage`'s grid columns (40vw). */
@@ -345,7 +433,7 @@ export async function mountStage(root: HTMLElement, { inputs, createStageService
   const runButton = root.querySelector<HTMLButtonElement>("[data-run]")!;
   const optionsEl = root.querySelector<HTMLElement>("[data-options]")!;
 
-  const { runner, playback } = await createStageServices(day, canvas, (text) => {
+  const { runner, playback, sound } = await createStageServices(day, canvas, (text) => {
     if (statusEl.textContent !== text) statusEl.textContent = text;
   });
   let part: Part = 1;
@@ -357,6 +445,7 @@ export async function mountStage(root: HTMLElement, { inputs, createStageService
 
   renderOptions(optionsEl, offered, options, run);
   bindTransport(root, playback);
+  bindVolume(root, sound);
   bindCode(root, playback, () => part);
 
   /** Shows only the elements whose `attribute` names the current part. */

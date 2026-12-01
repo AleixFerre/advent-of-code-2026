@@ -24,16 +24,18 @@ src/
 ├─ domain/                       # pure rules, no framework / DOM / storage
 │  ├─ day.ts                     # Day entity, defineDay, Part
 │  ├─ calendar.ts                # YEAR, TOTAL_DAYS, calendar slots
+│  ├─ sound.ts                   # sound names, options and timeline cues
 │  └─ visualization.ts           # contract: defineVisualization / VizContext
 ├─ application/                  # use cases + the ports they need
-│  ├─ ports.ts                   # DayRepository, DrawingSurface, ...
+│  ├─ ports.ts                   # DayRepository, DrawingSurface, SoundPlayer, ...
 │  ├─ catalog.ts                 # list days, build the calendar
 │  ├─ inputs.ts                  # load a day's full input
-│  ├─ playback.ts                # player for timelines: play/pause, seek, speed, auto speed
+│  ├─ playback.ts                # player for timelines: play/pause, seek, speed, auto speed, sound cues
 │  └─ visualization-runner.ts    # run/abort/cleanup lifecycle of a visualization
 ├─ infrastructure/               # adapters implementing the ports
 │  ├─ vite-day-repository.ts     # import.meta.glob discovery of days
-│  └─ canvas-surface.ts          # DPR-scaled canvas, requestAnimationFrame
+│  ├─ canvas-surface.ts          # DPR-scaled canvas, requestAnimationFrame
+│  └─ web-audio-sound.ts         # sounds synthesized with Web Audio (no audio files)
 ├─ container.ts                  # composition root
 ├─ ui/                           # presentation
 │  ├─ components/                # DaySelector, Stage
@@ -105,6 +107,27 @@ play({
 
 With `autoSpeed`, the seek bar measures playback time at auto speed, so stretches that play fast take little room on it. Moving the speed slider by hand turns auto off; ticking **auto** turns it back on. <kbd>Space</kbd> toggles play/pause.
 
+### Sound
+
+A timeline can list `cues`: sounds that fire once each when playback crosses their time. Seeking and scrubbing are silent, pausing fades out whatever is ringing, and a cue's `duration` is in timeline seconds, so it follows the speed:
+
+```ts
+play({
+  duration: 60,
+  draw(t) { /* ... */ },
+  cues: [
+    { at: 1.2, sound: "coin", pitch: 4, pan: -0.5 }, // pitch in semitones, pan -1..1
+    { at: 10, sound: "riser", duration: 3 },
+    { at: 13, sound: "boom" },
+    { at: 13, sound: "jackpot" },
+  ],
+});
+```
+
+Sounds (`src/domain/sound.ts`): `pop`, `tick`, `coin`, `ding`, `lock`, `whoosh`, `riser`, `boom`, `jackpot`. They are synthesized on the fly, so there are no assets to add. Every tonal sound is tuned to **F# major pentatonic** (F# G# A# C# D#): `pitch: 0` is an F#, and `scaleStep(degree)` gives the pitch of any note of the scale (0 F#, 1 G#, 2 A#, 3 C#, 4 D#, 5 F# an octave up, negatives go down), so sounds that overlap never clash. Visualizations that drive their own `loop` can call `ctx.sound(name, options)` to play one right away.
+
+The stage has a mute button (<kbd>M</kbd>) and a volume slider, both remembered. Browsers only allow audio after a user gesture. Arriving from a link on the site carries the click over, so sound starts with the animation; on a direct load or reload it starts with the first click or key press, and until then the speaker shows a pulsing dot (pressing it then turns sound on, it doesn't mute); very fast playback is thinned out so it never turns into noise.
+
 See `src/days/day-01/` for a full example (`model.ts` solves step by step, `visualization.ts` draws from `t`).
 
 ## Inputs
@@ -113,6 +136,7 @@ The only way to pick an input is a day's own option select (for day 1, **Input**
 
 - The sample is whatever the visualization imports (e.g. `import sample from "./sample.txt?raw"`).
 - The full input reaches the run as `ctx.input`. It is the repo's `../day-N/input.txt`, **only in `astro dev`**: inputs are git-ignored and never bundled into the build.
+- A run starts even when there is no full input (`ctx.input` is then `""`), so the deployed site plays the sample. A visualization that only works on the full input should say so with `status(...)`.
 
 Mark choices that need the full input with `needsInput: true`; the stage hides them when there is none (always, in production builds):
 

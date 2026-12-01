@@ -3,6 +3,7 @@
  * `src/infrastructure/` and wired in `src/container.ts`.
  */
 import type { DayAssets, DayMeta, Part } from "../domain/day";
+import type { SoundName, SoundOptions } from "../domain/sound";
 import type { DayVisualization } from "../domain/visualization";
 
 /** What a day folder declares, before it becomes a `Day`. */
@@ -46,6 +47,20 @@ export interface DrawingSurface {
   prepare(): SurfaceFrame;
   /** Clears the surface and shows a centered message. */
   showMessage(message: string): void;
+}
+
+/** Plays the stage's sounds. */
+export interface SoundPlayer {
+  play(name: SoundName, options?: SoundOptions): void;
+  /** Quickly fades out every sound still ringing (pause, seek, new run). */
+  silence(): void;
+  /** Master volume, 0 to 1. */
+  setVolume(volume: number): void;
+  setMuted(muted: boolean): void;
+  /** Whether the browser lets audio play yet: on a fresh load most need a click or key press first. */
+  isUnlocked(): boolean;
+  /** Calls `listener` once audio is allowed (right away if it already is). */
+  onUnlock(listener: () => void): void;
 }
 
 /** Calls `callback` before the next repaint (requestAnimationFrame). */

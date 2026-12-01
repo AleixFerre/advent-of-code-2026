@@ -6,6 +6,7 @@
  * still listed, the stage just shows a placeholder.
  */
 import type { Part } from "./day";
+import type { SoundCue, SoundName, SoundOptions } from "./sound";
 
 export interface VizContext {
   canvas: HTMLCanvasElement;
@@ -42,6 +43,11 @@ export interface VizContext {
    * scrubbable timeline and a speed control, and starts playing it.
    */
   play(timeline: Timeline): void;
+  /**
+   * Plays one of the stage's sounds right now. Timelines should list their
+   * sounds in `Timeline.cues` instead, which follow pause, seeking and speed.
+   */
+  sound(name: SoundName, options?: SoundOptions): void;
 }
 
 /**
@@ -61,6 +67,11 @@ export interface Timeline {
   chapters?: readonly Chapter[];
   /** What the solution's code is doing at `time`, to highlight it next to the canvas. */
   trace?(time: number): Trace | undefined;
+  /**
+   * Sounds to play while the timeline plays: each fires once when playback
+   * crosses its `at`. Seeking and scrubbing are silent.
+   */
+  cues?: readonly SoundCue[];
 }
 
 export interface Chapter {

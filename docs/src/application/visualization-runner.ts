@@ -12,7 +12,7 @@ import {
   type VizOption,
 } from "../domain/visualization";
 import type { Playback } from "./playback";
-import type { DrawingSurface, FrameScheduler, StatusReporter } from "./ports";
+import type { DrawingSurface, FrameScheduler, SoundPlayer, StatusReporter } from "./ports";
 
 export interface RunnerDeps {
   day: number;
@@ -21,6 +21,7 @@ export interface RunnerDeps {
   frames: FrameScheduler;
   status: StatusReporter;
   playback: Playback;
+  sound: SoundPlayer;
 }
 
 export interface RunRequest {
@@ -45,7 +46,7 @@ export interface VisualizationRunner {
 }
 
 export function createVisualizationRunner(deps: RunnerDeps): VisualizationRunner {
-  const { day, visualization, surface, frames, status, playback } = deps;
+  const { day, visualization, surface, frames, status, playback, sound } = deps;
   const options = visualization?.options ?? [];
   let controller: AbortController | undefined;
   let cleanup: Cleanup | void;
@@ -81,12 +82,13 @@ export function createVisualizationRunner(deps: RunnerDeps): VisualizationRunner
   }
 
   /** Why this request can't run, if it can't. */
-  function blocker({ input, part }: RunRequest): string | undefined {
+  function blocker({ part }: RunRequest): string | undefined {
     if (!visualization) return `Day ${day} has no visualization yet`;
     if (visualization.parts && !visualization.parts.includes(part)) {
       return `Part ${part} has no visualization`;
     }
-    if (!input.trim()) return "Paste an input to start";
+    // An empty input is not a blocker: builds never have the full input, and
+    // the visualization decides what to show then (e.g. its bundled sample).
     return undefined;
   }
 
@@ -131,6 +133,9 @@ export function createVisualizationRunner(deps: RunnerDeps): VisualizationRunner
       options: { ...defaultOptions(options), ...request.options },
       play(timeline) {
         if (!ac.signal.aborted) playback.load(timeline, ac.signal);
+      },
+      sound(name, soundOptions) {
+        if (!ac.signal.aborted) sound.play(name, soundOptions);
       },
     };
 

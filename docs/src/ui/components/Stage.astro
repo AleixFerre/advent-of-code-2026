@@ -60,20 +60,36 @@ const hasCode = files.some(({ file }) => file);
               aria-live="polite"></span>
           </p>
 
-          <label class="speed" data-needs-timeline hidden>
-            Speed
-            <input type="range" step="0.01" value="0" data-speed />
-            <span class="speed-label" data-speed-label>1.00×</span>
-          </label>
-          <label class="auto" data-auto-wrap hidden>
-            <input type="checkbox" role="switch" checked data-auto />
-            Auto
-          </label>
-          <button type="button" class="icon outlined" data-run aria-label="Restart">
-            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M3 8a5 5 0 1 0 1.5-3.6M3 2.5v2.5h2.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path>
-            </svg>
-          </button>
+          <div class="settings">
+            <label class="speed" data-needs-timeline hidden>
+              Speed
+              <input class="slider" type="range" step="0.01" value="0" data-speed />
+              <span class="speed-label" data-speed-label>1.00×</span>
+            </label>
+            <label class="auto" data-auto-wrap hidden>
+              <input type="checkbox" role="switch" checked data-auto />
+              Auto
+            </label>
+            <div class="volume">
+              <button type="button" class="icon mute" data-mute aria-label="Mute" title="Mute (M)">
+                <svg class="when-on" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"></path>
+                  <path d="M10.5 6a2.8 2.8 0 0 1 0 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path>
+                  <path class="wave-outer" d="M12.3 4a5.6 5.6 0 0 1 0 8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path>
+                </svg>
+                <svg class="when-muted" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"></path>
+                  <path d="m10.5 6 4 4m0-4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path>
+                </svg>
+              </button>
+              <input class="slider" type="range" min="0" max="1" step="0.01" value="0.6" aria-label="Volume" data-volume />
+            </div>
+            <button type="button" class="icon outlined" data-run aria-label="Restart">
+              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M3 8a5 5 0 1 0 1.5-3.6M3 2.5v2.5h2.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path>
+              </svg>
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -427,6 +443,17 @@ const hasCode = files.some(({ file }) => file);
     flex-wrap: wrap;
   }
 
+  /* Speed, auto, volume and restart stay together on the right; on narrow
+     cards they wrap as one block to a second line instead of one by one. */
+  .settings {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    margin-left: auto;
+  }
+
   .buttons {
     display: flex;
     align-items: center;
@@ -434,7 +461,8 @@ const hasCode = files.some(({ file }) => file);
   }
 
   .now {
-    flex: 1 1 10rem;
+    /* Wide enough for a full status line; below that the settings wrap instead. */
+    flex: 1 1 12rem;
     min-width: 0;
     white-space: nowrap;
     overflow: hidden;
@@ -512,13 +540,14 @@ const hasCode = files.some(({ file }) => file);
     color: var(--text);
   }
 
-  /* Speed slider drawn like the timeline: thin track filled with ink up to
+  /* Speed and volume sliders drawn like the timeline: thin track filled with ink up to
      the thumb, round accent thumb with a surface ring. `--p` (0 to 1) is the
      thumb position, set by the controller; the fill stops at the thumb's
      centre, which travels between 7px and 100% - 7px. */
-  .speed input {
+  .slider {
     --p: 0;
     appearance: none;
+    flex: none;
     width: 110px;
     height: 20px;
     margin: 0;
@@ -526,34 +555,34 @@ const hasCode = files.some(({ file }) => file);
     cursor: pointer;
   }
 
-  .speed input::-webkit-slider-runnable-track {
+  .slider::-webkit-slider-runnable-track {
     height: 4px;
     border-radius: 2px;
     background: linear-gradient(to right, var(--accent) calc(7px + (100% - 14px) * var(--p)), var(--track) 0);
     transition: height 0.12s;
   }
 
-  .speed input::-moz-range-track {
+  .slider::-moz-range-track {
     height: 4px;
     border-radius: 2px;
     background: linear-gradient(to right, var(--accent) calc(7px + (100% - 14px) * var(--p)), var(--track) 0);
     transition: height 0.12s;
   }
 
-  .speed input:hover::-webkit-slider-runnable-track {
+  .slider:hover::-webkit-slider-runnable-track {
     height: 6px;
   }
 
-  .speed input:hover::-moz-range-track {
+  .slider:hover::-moz-range-track {
     height: 6px;
   }
 
   /* Re-centred on the thicker track ((6 - 14) / 2). */
-  .speed input:hover::-webkit-slider-thumb {
+  .slider:hover::-webkit-slider-thumb {
     margin-top: -4px;
   }
 
-  .speed input::-webkit-slider-thumb {
+  .slider::-webkit-slider-thumb {
     appearance: none;
     width: 14px;
     height: 14px;
@@ -565,7 +594,7 @@ const hasCode = files.some(({ file }) => file);
     box-shadow: 0 0 0 3px var(--surface);
   }
 
-  .speed input::-moz-range-thumb {
+  .slider::-moz-range-thumb {
     width: 14px;
     height: 14px;
     border: none;
@@ -574,7 +603,7 @@ const hasCode = files.some(({ file }) => file);
     box-shadow: 0 0 0 3px var(--surface);
   }
 
-  .speed input:focus-visible {
+  .slider:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 4px;
     border-radius: 4px;
@@ -622,6 +651,74 @@ const hasCode = files.some(({ file }) => file);
   .auto input:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
+  }
+
+  /* Volume: mute button plus a shorter slider, YouTube style. */
+  .volume {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-height: 40px;
+  }
+
+  .volume .slider {
+    width: 72px;
+  }
+
+  .mute .when-muted,
+  .mute[data-muted] .when-on {
+    display: none;
+  }
+
+  .mute[data-muted] .when-muted {
+    display: block;
+  }
+
+  /* Low volume: one wave instead of two. */
+  .mute[data-quiet] .wave-outer {
+    display: none;
+  }
+
+  .mute[data-muted] {
+    color: var(--muted);
+  }
+
+  /* The browser hasn't allowed audio yet (fresh load, no click so far): an
+     accent dot pulsing on the speaker says sound is waiting for a gesture. */
+  .mute {
+    position: relative;
+  }
+
+  .mute[data-locked] {
+    color: var(--accent);
+  }
+
+  .mute[data-locked]::after {
+    content: "";
+    position: absolute;
+    top: 9px;
+    right: 8px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 2px var(--surface);
+    animation: sound-hint 1.6s ease-out infinite;
+  }
+
+  @keyframes sound-hint {
+    0% {
+      box-shadow: 0 0 0 2px var(--surface), 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
+    }
+    100% {
+      box-shadow: 0 0 0 2px var(--surface), 0 0 0 9px transparent;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .mute[data-locked]::after {
+      animation: none;
+    }
   }
 
   .speed-label {

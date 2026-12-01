@@ -6,8 +6,13 @@
  * Everything is drawn from the timeline position alone, so it can be scrubbed.
  * Drawn like a blueprint: outlines in the accent ink, the box that just
  * landed filled solid.
+ *
+ * Sounds like a slot machine: every box pops off the tape and lands with a
+ * coin whose pitch climbs with the height of its stack, sorting spins like a
+ * reel, and the answer is a bass drop plus a jackpot.
  */
 import type { Part } from "../../domain/day";
+import { scaleStep, type SoundCue } from "../../domain/sound";
 import { defineVisualization, type Chapter, type Timeline, type Trace } from "../../domain/visualization";
 import { parseNumbers, solve, type Day1Model } from "./model";
 import sample from "./sample.txt?raw";
@@ -725,6 +730,61 @@ function trace(model: Day1Model, schedule: Schedule, t: number): Trace {
   return { line: "console.log(mult)", vars: { mult: model.product } };
 }
 
+// --- sound -----------------------------------------------------------------------
+
+/**
+ * Highest degree of F# major pentatonic a landing coin reaches (A#6, see
+ * `scaleStep`), so tall stacks never get shrill.
+ */
+const TOP_DEGREE = 8;
+/** Clicks of the "reel" while the buckets sort; they slow down like a reel stopping. */
+const REEL_TICKS = 18;
+
+function soundCues(model: Day1Model, schedule: Schedule, cols: number): SoundCue[] {
+  const cues: SoundCue[] = [];
+  // Coins land on the side of the canvas their bucket is on.
+  const panOf = (b: number) => (cols > 1 ? ((b % cols) / (cols - 1)) * 1.2 - 0.6 : 0);
+
+  model.numbers.forEach((_, i) => {
+    const start = schedule.spawnAt(i);
+    const b = model.bucketOf[i]!;
+    const slot = model.slotOf[i]!;
+    cues.push({ at: start, sound: "pop", gain: 0.45, pan: -0.6, pitch: scaleStep(i % 3) });
+    cues.push({
+      at: start + schedule.fly,
+      sound: "coin",
+      gain: 0.9,
+      pan: panOf(b),
+      // The higher the stack, the higher the coin: one scale degree per slot.
+      pitch: scaleStep(Math.min(slot, TOP_DEGREE)),
+    });
+  });
+
+  cues.push({ at: schedule.sortStart, sound: "whoosh", duration: 0.6, gain: 0.6 });
+  for (let k = 0; k < REEL_TICKS; k++) {
+    const p = k / (REEL_TICKS - 1);
+    cues.push({ at: schedule.sortStart + SORT * p ** 1.8, sound: "tick", gain: 0.7, pitch: scaleStep(-Math.floor(p * 3)), pan: k % 2 ? 0.25 : -0.25 });
+  }
+
+  // `.slice(0, 3)`: the picked buckets light up while a reverse swell sucks
+  // in and snaps shut right as the camera starts zooming onto them.
+  cues.push({ at: schedule.pickStart, sound: "lock", duration: schedule.zoomStart - schedule.pickStart });
+  cues.push({ at: schedule.zoomStart, sound: "whoosh", duration: ZOOM, gain: 0.8 });
+
+  // The three tags fly into the formula while the tension builds.
+  cues.push({ at: schedule.mulStart, sound: "riser", duration: schedule.mulEnd - schedule.mulStart, gain: 0.9 });
+  model.picked.forEach((_, j) => {
+    const { flyStart } = tagTimes(schedule, j);
+    cues.push({ at: flyStart, sound: "pop", pitch: scaleStep(1 + j), gain: 0.6 });
+    // C#6, D#6, then home on F#6.
+    cues.push({ at: flyStart + TAG_FLY, sound: "coin", pitch: scaleStep(3 + j), gain: 0.8 });
+  });
+
+  cues.push({ at: schedule.mulEnd, sound: "boom" });
+  cues.push({ at: schedule.mulEnd, sound: "jackpot", gain: 0.9 });
+  return cues;
+}
+
 // --- entry point -----------------------------------------------------------------
 
 /** Everything in the scene that depends on the canvas size. */
@@ -775,13 +835,14 @@ export default defineVisualization({
     const tapeBox = version === "small" ? { w: 52, h: 30 } : { w: 40, h: 24 };
     const tapeX = PAD + 64;
 
+    const sized = layout(model, width, height);
     const scene: Scene = {
       ctx,
       theme: readTheme(canvas, ctx),
       model,
       part,
       schedule,
-      ...layout(model, width, height),
+      ...sized,
       tape: { x: tapeX, y: TAPE_Y, w: tapeBox.w, h: tapeBox.h, pitch: tapeBox.w + 6 },
       members: model.buckets.map(() => []),
       lineScale: 1,
@@ -800,6 +861,7 @@ export default defineVisualization({
       },
       chapters: chapters(schedule),
       trace: (t) => trace(model, schedule, t),
+      cues: soundCues(model, schedule, sized.grid.cols),
     };
     play(timeline);
   },

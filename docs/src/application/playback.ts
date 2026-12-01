@@ -1,10 +1,12 @@
 /**
  * Player for a visualization's `Timeline`: keeps the current time, play/pause
  * and speed, advances the timeline on every frame and notifies listeners
- * (the transport controls) of each change.
+ * (the transport controls) of each change. While playing, it also plays the
+ * timeline's sound cues as it crosses them.
  */
+import type { SoundCue } from "../domain/sound";
 import type { Timeline, Trace } from "../domain/visualization";
-import type { FrameScheduler } from "./ports";
+import type { FrameScheduler, SoundPlayer } from "./ports";
 
 export const MIN_SPEED = 0.25;
 export const MAX_SPEED = 256;
@@ -128,8 +130,10 @@ function chapterSpans(timeline: Timeline, scale: SeekScale): ChapterSpan[] {
   }));
 }
 
-export function createPlayback(frames: FrameScheduler): Playback {
+export function createPlayback(frames: FrameScheduler, sound?: SoundPlayer): Playback {
   let timeline: Timeline | undefined;
+  /** The timeline's cues, sorted by time. */
+  let cues: SoundCue[] = [];
   let scale: SeekScale | undefined;
   let time = 0;
   let playing = false;
@@ -182,6 +186,23 @@ export function createPlayback(frames: FrameScheduler): Playback {
     emit();
   }
 
+  /** Plays the cues in [from, to): each one exactly once, even across a pause. */
+  function playCues(from: number, to: number) {
+    if (!sound || to <= from) return;
+    let lo = 0;
+    let hi = cues.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (cues[mid]!.at < from) lo = mid + 1;
+      else hi = mid;
+    }
+    for (let i = lo; i < cues.length && cues[i]!.at < to; i++) {
+      const { at: _, sound: name, duration, ...options } = cues[i]!;
+      // Durations are in timeline seconds: at 4× a 2 s riser lasts 0.5 s.
+      sound.play(name, duration === undefined ? options : { ...options, duration: duration / speed });
+    }
+  }
+
   /**
    * Timeline time after `dt` real seconds. With auto speed on, steps along the
    * seek scale (which integrates the speed curve), so a fast stretch can't carry
@@ -201,7 +222,9 @@ export function createPlayback(frames: FrameScheduler): Playback {
       if (current !== generation || !playing || !timeline) return;
       const dt = last === undefined ? 0 : Math.min(MAX_FRAME_SECONDS, (now - last) / 1000);
       last = now;
+      const from = time;
       time = Math.min(timeline.duration, advance(time, dt));
+      playCues(from, time);
       if (time >= timeline.duration) playing = false;
       render();
       if (playing) frames(tick);
@@ -217,6 +240,7 @@ export function createPlayback(frames: FrameScheduler): Playback {
       timeline = next;
       scale = createSeekScale(next);
       chapters = chapterSpans(next, scale);
+      cues = [...(next.cues ?? [])].sort((a, b) => a.at - b.at);
       time = 0;
       speed = 1;
       auto = true;
@@ -232,8 +256,10 @@ export function createPlayback(frames: FrameScheduler): Playback {
       timeline = undefined;
       scale = undefined;
       chapters = [];
+      cues = [];
       playing = false;
       time = 0;
+      sound?.silence();
       emit();
     },
 
@@ -253,6 +279,7 @@ export function createPlayback(frames: FrameScheduler): Playback {
       if (!playing) return;
       playing = false;
       generation++;
+      sound?.silence();
       emit();
     },
 
@@ -264,6 +291,7 @@ export function createPlayback(frames: FrameScheduler): Playback {
     seek(position) {
       if (!timeline || !scale) return;
       time = clamp(scale.toTime(position), 0, timeline.duration);
+      sound?.silence();
       render();
     },
 

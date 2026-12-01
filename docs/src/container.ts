@@ -5,13 +5,14 @@
 import { createCatalog } from "./application/catalog";
 import { createInputService } from "./application/inputs";
 import { createPlayback, type Playback } from "./application/playback";
-import type { StatusReporter } from "./application/ports";
+import type { SoundPlayer, StatusReporter } from "./application/ports";
 import {
   createVisualizationRunner,
   type VisualizationRunner,
 } from "./application/visualization-runner";
 import { animationFrames, createCanvasSurface } from "./infrastructure/canvas-surface";
 import { viteDayRepository } from "./infrastructure/vite-day-repository";
+import { createWebAudioSound } from "./infrastructure/web-audio-sound";
 import { viteSolutionRepository } from "./infrastructure/vite-solution-repository";
 
 export const catalog = createCatalog(viteDayRepository);
@@ -23,6 +24,14 @@ export const inputs = createInputService(viteDayRepository);
 export interface StageServices {
   runner: VisualizationRunner;
   playback: Playback;
+  sound: SoundPlayer;
+}
+
+let sound: SoundPlayer | undefined;
+
+/** One audio engine per page, created on first use (in the browser: it touches `window`). */
+function soundPlayer(): SoundPlayer {
+  return (sound ??= createWebAudioSound());
 }
 
 export async function createStageServices(
@@ -30,7 +39,8 @@ export async function createStageServices(
   canvas: HTMLCanvasElement,
   status: StatusReporter,
 ): Promise<StageServices> {
-  const playback = createPlayback(animationFrames);
+  const sound = soundPlayer();
+  const playback = createPlayback(animationFrames, sound);
   const runner = createVisualizationRunner({
     day,
     visualization: await viteDayRepository.loadVisualization(day),
@@ -38,6 +48,7 @@ export async function createStageServices(
     frames: animationFrames,
     status,
     playback,
+    sound,
   });
-  return { runner, playback };
+  return { runner, playback, sound };
 }
