@@ -1,0 +1,352 @@
+/**
+ * Binds the stage's DOM (part toggle, options, buttons,
+ * chaptered player, code panel, resizes) to the input service, the
+ * visualization runner and the playback. Holds no business rules.
+ */
+import type { InputService } from "../application/inputs";
+import { MAX_SPEED, MIN_SPEED, type Playback, type PlaybackState } from "../application/playback";
+import type { StatusReporter } from "../application/ports";
+import type { VisualizationRunner } from "../application/visualization-runner";
+import type { Part } from "../domain/day";
+import { availableOptions, defaultOptions, type VizOption } from "../domain/visualization";
+
+export interface StageDeps {
+  inputs: InputService;
+  createStageServices(
+    day: number,
+    canvas: HTMLCanvasElement,
+    status: StatusReporter,
+  ): Promise<{ runner: VisualizationRunner; playback: Playback }>;
+}
+
+function debounce<A extends unknown[]>(fn: (...args: A) => void, ms: number) {
+  let id: ReturnType<typeof setTimeout> | undefined;
+  return (...args: A) => {
+    clearTimeout(id);
+    id = setTimeout(() => fn(...args), ms);
+  };
+}
+
+function isTyping(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && Boolean(target.closest("input, select, [contenteditable]"));
+}
+
+/** Renders one labelled `<select>` per option and reports changes. */
+function renderOptions(
+  container: HTMLElement,
+  options: readonly VizOption[],
+  values: Record<string, string>,
+  onChange: () => void,
+) {
+  container.replaceChildren(
+    ...options.map((option) => {
+      const label = document.createElement("label");
+      const select = document.createElement("select");
+      for (const choice of option.choices) {
+        select.append(new Option(choice.label, choice.value, false, choice.value === values[option.id]));
+      }
+      select.addEventListener("change", () => {
+        values[option.id] = select.value;
+        onChange();
+      });
+      label.append(`${option.label} `, select);
+      return label;
+    }),
+  );
+  container.hidden = options.length === 0;
+}
+
+const formatSpeed = (speed: number) => `${speed < 10 ? speed.toFixed(2) : Math.round(speed)}×`;
+
+/** Draws the seek bar as one segment per chapter (a single unnamed one when there are none). */
+function renderSegments(container: HTMLElement, state: PlaybackState) {
+  const spans = state.chapters.length > 0 ? state.chapters : [{ label: "", start: 0, end: state.length }];
+  container.replaceChildren(
+    ...spans.map((chapter) => {
+      const segment = document.createElement("div");
+      segment.className = "segment";
+      segment.style.flex = `${Math.max(chapter.end - chapter.start, 1e-6)} 1 0`;
+      const bar = document.createElement("div");
+      bar.className = "bar";
+      const fill = document.createElement("div");
+      fill.className = "fill";
+      bar.append(fill);
+      segment.append(bar);
+      if (chapter.label) {
+        const label = document.createElement("span");
+        label.className = "label";
+        label.textContent = chapter.label;
+        segment.append(label);
+      }
+      return segment;
+    }),
+  );
+  return spans;
+}
+
+/** Wires play/pause, chapter jumps, the chaptered seek bar and the (log-scale) speed slider. */
+function bindTransport(root: HTMLElement, playback: Playback) {
+  const chaptersEl = root.querySelector<HTMLElement>("[data-chapters]")!;
+  const segmentsEl = root.querySelector<HTMLElement>("[data-segments]")!;
+  const thumb = root.querySelector<HTMLElement>("[data-thumb]")!;
+  const seek = root.querySelector<HTMLInputElement>("[data-seek]")!;
+  const playButton = root.querySelector<HTMLButtonElement>("[data-play]")!;
+  const prevButton = root.querySelector<HTMLButtonElement>("[data-prev]")!;
+  const nextButton = root.querySelector<HTMLButtonElement>("[data-next]")!;
+  const chapterLabel = root.querySelector<HTMLElement>("[data-chapter-label]")!;
+  const chapterSep = root.querySelector<HTMLElement>("[data-chapter-sep]")!;
+  const speed = root.querySelector<HTMLInputElement>("[data-speed]")!;
+  const speedLabel = root.querySelector<HTMLElement>("[data-speed-label]")!;
+  const auto = root.querySelector<HTMLInputElement>("[data-auto]")!;
+  const autoWrap = root.querySelector<HTMLElement>("[data-auto-wrap]")!;
+  const timelineOnly = [...root.querySelectorAll<HTMLElement>("[data-needs-timeline]")];
+
+  speed.min = String(Math.log2(MIN_SPEED));
+  speed.max = String(Math.log2(MAX_SPEED));
+  speed.setAttribute("aria-label", "Speed");
+
+  playButton.addEventListener("click", () => playback.toggle());
+  prevButton.addEventListener("click", () => playback.previousChapter());
+  nextButton.addEventListener("click", () => playback.nextChapter());
+
+  let resumeAfterScrub = false;
+  seek.addEventListener("pointerdown", () => {
+    resumeAfterScrub = playback.state().playing;
+    playback.pause();
+  });
+  seek.addEventListener("input", () => playback.seek(Number(seek.value)));
+  seek.addEventListener("change", () => {
+    if (resumeAfterScrub) playback.play();
+    resumeAfterScrub = false;
+  });
+
+  speed.addEventListener("input", () => playback.setSpeed(2 ** Number(speed.value)));
+  auto.addEventListener("change", () => playback.setAutoSpeed(auto.checked));
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== " " || isTyping(event.target) || !playback.state().loaded) return;
+    event.preventDefault();
+    playback.toggle();
+  });
+
+  let segmentsKey = "";
+  let spans: { start: number; end: number }[] = [];
+
+  playback.subscribe((state: PlaybackState) => {
+    chaptersEl.hidden = !state.loaded;
+    for (const el of timelineOnly) el.hidden = !state.loaded;
+    autoWrap.hidden = !state.loaded || !state.hasAutoSpeed;
+    const chapter = state.chapters[state.chapter];
+    chapterLabel.textContent = state.loaded && chapter ? chapter.label : "";
+    chapterSep.hidden = !chapterLabel.textContent;
+    if (!state.loaded) return;
+
+    const key = JSON.stringify([state.length, state.chapters]);
+    if (key !== segmentsKey) {
+      segmentsKey = key;
+      spans = renderSegments(segmentsEl, state);
+    }
+    const segments = segmentsEl.children;
+    spans.forEach((span, i) => {
+      const segment = segments[i] as HTMLElement;
+      const fill = segment.querySelector<HTMLElement>(".fill")!;
+      const p = Math.min(1, Math.max(0, (state.position - span.start) / (span.end - span.start || 1)));
+      fill.style.width = `${p * 100}%`;
+      segment.classList.toggle("current", spans.length > 1 && i === state.chapter);
+    });
+    thumb.style.left = `${(state.position / (state.length || 1)) * 100}%`;
+
+    playButton.toggleAttribute("data-playing", state.playing);
+    playButton.setAttribute("aria-label", state.playing ? "Pause" : "Play");
+    prevButton.disabled = nextButton.disabled = state.chapters.length === 0;
+    seek.max = String(state.length);
+    seek.value = String(state.position);
+    seek.setAttribute(
+      "aria-valuetext",
+      `${chapter ? `${chapter.label}, ` : ""}${Math.round((state.position / (state.length || 1)) * 100)}%`,
+    );
+    speed.value = String(Math.log2(state.speed));
+    speedLabel.textContent = formatSpeed(state.speed);
+    auto.checked = state.autoSpeed;
+  });
+}
+
+/** Highlights the line the visualization says is running, and lists its variables. */
+function bindCode(root: HTMLElement, playback: Playback, getPart: () => Part) {
+  const varsEl = root.querySelector<HTMLElement>("[data-vars]")!;
+  const varList = root.querySelector<HTMLElement>("[data-var-list]")!;
+  const lineCache = new Map<string, HTMLElement | undefined>();
+  let active: HTMLElement | undefined;
+  let lastKey = "";
+
+  function findLine(part: Part, text: string): HTMLElement | undefined {
+    const key = `${part}:${text}`;
+    if (!lineCache.has(key)) {
+      const lines = root.querySelectorAll<HTMLElement>(`[data-code-part="${part}"] .line`);
+      lineCache.set(key, [...lines].find((line) => line.textContent?.includes(text)));
+    }
+    return lineCache.get(key);
+  }
+
+  playback.subscribe((state) => {
+    const part = getPart();
+    const trace = state.loaded ? state.trace : undefined;
+    const key = JSON.stringify([part, trace]);
+    if (key === lastKey) return;
+    lastKey = key;
+
+    const line = trace ? findLine(part, trace.line) : undefined;
+    if (line !== active) {
+      active?.classList.remove("active");
+      line?.classList.add("active");
+      active = line;
+    }
+
+    const vars = Object.entries(trace?.vars ?? {});
+    varsEl.hidden = vars.length === 0;
+    varList.replaceChildren(
+      ...vars.map(([name, value]) => {
+        const chip = document.createElement("span");
+        const strong = document.createElement("strong");
+        strong.textContent = String(value);
+        chip.append(`${name} = `, strong);
+        return chip;
+      }),
+    );
+  });
+}
+
+const CODE_WIDTH_KEY = "aoc:code-width";
+const MIN_CODE_WIDTH = 300;
+/** Mirrors the clamp on `.stage`'s grid columns. */
+const MAX_CODE_SHARE = 0.7;
+
+/**
+ * Lets the splitter on the code panel's left edge resize it (drag, arrow keys,
+ * double-click to reset). The width lives in `--code-width` and is remembered.
+ */
+function bindSplitter(root: HTMLElement) {
+  const splitter = root.querySelector<HTMLElement>("[data-splitter]");
+  const panel = root.querySelector<HTMLElement>(".code");
+  if (!splitter || !panel) return;
+
+  const clamp = (width: number) =>
+    Math.round(Math.min(Math.max(width, MIN_CODE_WIDTH), root.clientWidth * MAX_CODE_SHARE));
+
+  const sync = () => {
+    const width = Math.round(panel.getBoundingClientRect().width);
+    splitter.setAttribute("aria-valuemin", String(MIN_CODE_WIDTH));
+    splitter.setAttribute("aria-valuemax", String(Math.round(root.clientWidth * MAX_CODE_SHARE)));
+    splitter.setAttribute("aria-valuenow", String(width));
+  };
+
+  const apply = (width: number | undefined, remember = true) => {
+    if (width === undefined) root.style.removeProperty("--code-width");
+    else root.style.setProperty("--code-width", `${clamp(width)}px`);
+    sync();
+    if (!remember) return;
+    try {
+      if (width === undefined) localStorage.removeItem(CODE_WIDTH_KEY);
+      else localStorage.setItem(CODE_WIDTH_KEY, String(clamp(width)));
+    } catch {
+      /* storage unavailable: the width just won't be remembered */
+    }
+  };
+
+  try {
+    const saved = Number(localStorage.getItem(CODE_WIDTH_KEY));
+    if (saved > 0) apply(saved, false);
+  } catch {
+    /* storage unavailable */
+  }
+  sync();
+  new ResizeObserver(sync).observe(panel);
+
+  splitter.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    splitter.setPointerCapture(event.pointerId);
+    splitter.toggleAttribute("data-dragging", true);
+  });
+  splitter.addEventListener("pointermove", (event) => {
+    if (!splitter.hasPointerCapture(event.pointerId)) return;
+    root.style.setProperty("--code-width", `${clamp(root.getBoundingClientRect().right - event.clientX)}px`);
+  });
+  const endDrag = (event: PointerEvent) => {
+    if (!splitter.hasAttribute("data-dragging")) return;
+    splitter.removeAttribute("data-dragging");
+    if (splitter.hasPointerCapture(event.pointerId)) splitter.releasePointerCapture(event.pointerId);
+    apply(panel.getBoundingClientRect().width);
+  };
+  splitter.addEventListener("pointerup", endDrag);
+  splitter.addEventListener("pointercancel", endDrag);
+
+  splitter.addEventListener("dblclick", () => apply(undefined));
+  splitter.addEventListener("keydown", (event) => {
+    const step = event.shiftKey ? 64 : 16;
+    const width = panel.getBoundingClientRect().width;
+    if (event.key === "ArrowLeft") apply(width + step);
+    else if (event.key === "ArrowRight") apply(width - step);
+    else if (event.key === "Home") apply(MIN_CODE_WIDTH);
+    else if (event.key === "End") apply(Infinity);
+    else return;
+    event.preventDefault();
+  });
+}
+
+export async function mountStage(root: HTMLElement, { inputs, createStageServices }: StageDeps) {
+  bindSplitter(root);
+  const day = Number(root.dataset.day);
+  const canvas = root.querySelector<HTMLCanvasElement>("canvas")!;
+  const statusEl = root.querySelector<HTMLElement>("[data-status]")!;
+  const partButtons = [...root.querySelectorAll<HTMLButtonElement>("[data-part]")];
+  const runButton = root.querySelector<HTMLButtonElement>("[data-run]")!;
+  const optionsEl = root.querySelector<HTMLElement>("[data-options]")!;
+
+  const { runner, playback } = await createStageServices(day, canvas, (text) => {
+    if (statusEl.textContent !== text) statusEl.textContent = text;
+  });
+  let part: Part = 1;
+  const input = await inputs.load(day);
+  const offered = availableOptions(runner.options, input !== undefined);
+  const options = defaultOptions(offered);
+
+  const run = () => runner.run({ input: input ?? "", part, options });
+
+  renderOptions(optionsEl, offered, options, run);
+  bindTransport(root, playback);
+  bindCode(root, playback, () => part);
+
+  /** Shows only the elements whose `attribute` names the current part. */
+  const showPart = (attribute: string) => {
+    for (const el of root.querySelectorAll<HTMLElement>(`[${attribute}]`)) {
+      el.hidden = el.getAttribute(attribute) !== String(part);
+    }
+  };
+
+  for (const button of partButtons) {
+    button.addEventListener("click", () => {
+      part = Number(button.dataset.part) as Part;
+      for (const b of partButtons) b.setAttribute("aria-pressed", String(b === button));
+      showPart("data-code-part");
+      showPart("data-code-name");
+      run();
+    });
+  }
+
+  runButton.addEventListener("click", run);
+
+  // Re-run when the canvas changes size, so visualizations can assume a fixed size.
+  // The observer's first callback also triggers the initial run.
+  let lastSize = "";
+  const onResize = debounce(() => {
+    const { width, height } = canvas.getBoundingClientRect();
+    const size = `${Math.round(width)}x${Math.round(height)}`;
+    if (size === lastSize) return;
+    lastSize = size;
+    run();
+  }, 150);
+  new ResizeObserver(onResize).observe(canvas);
+
+  window.addEventListener("pagehide", () => runner.stop());
+}

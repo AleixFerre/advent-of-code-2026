@@ -1,0 +1,124 @@
+---
+import type { CalendarSlot } from "../../domain/calendar";
+import { dayUrl } from "../routes";
+
+interface Props {
+  slots: CalendarSlot[];
+  current?: number;
+}
+
+const { slots, current } = Astro.props;
+const pad = (n: number) => String(n).padStart(2, "0");
+---
+
+<nav class="days" aria-label="Days" data-day-selector>
+  {
+    slots.map(({ number, day }) =>
+      day ? (
+        <a href={dayUrl(number)} class="day" aria-current={number === current ? "page" : undefined}>
+          <span class="num">{pad(number)}</span>
+          <span class="title">{day.puzzleTitle ?? day.label}</span>
+          {!day.hasVisualization && <span class="note">no viz</span>}
+        </a>
+      ) : (
+        <span class="day locked" aria-disabled="true">
+          <span class="num">{pad(number)}</span>
+          <span class="title">Locked</span>
+        </span>
+      ),
+    )
+  }
+</nav>
+
+<script>
+  // ←/→ jump between solved days (ignored while typing).
+  document.addEventListener("keydown", (event) => {
+    const target = event.target as HTMLElement;
+    if (target.closest("input, textarea, select, [contenteditable]")) return;
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+
+    const links = [...document.querySelectorAll<HTMLAnchorElement>("[data-day-selector] a")];
+    const index = links.findIndex((a) => a.getAttribute("aria-current") === "page");
+    const link = index === -1 ? links[0] : links[event.key === "ArrowRight" ? index + 1 : index - 1];
+    link?.click();
+  });
+</script>
+
+<style>
+  .days {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .day {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 40px;
+    padding: 0 10px;
+    border-radius: var(--radius-sm);
+    text-decoration: none;
+    color: var(--text);
+  }
+
+  .num {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--faint);
+  }
+
+  .title {
+    flex: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .note {
+    font-size: 11px;
+    color: var(--faint);
+  }
+
+  a.day:hover {
+    background: var(--surface-alt);
+  }
+
+  a.day[aria-current="page"] {
+    background: var(--surface-alt);
+    font-weight: 500;
+  }
+
+  a.day[aria-current="page"] .num {
+    color: var(--accent);
+  }
+
+  .locked {
+    color: var(--faint);
+    cursor: not-allowed;
+  }
+
+  @media (max-width: 760px) {
+    .days {
+      flex-direction: row;
+      overflow-x: auto;
+    }
+
+    .day {
+      flex: none;
+    }
+
+    .day .title,
+    .day .note {
+      display: none;
+    }
+
+    .num {
+      font-size: 14px;
+    }
+
+    .locked {
+      opacity: 0.6;
+    }
+  }
+</style>

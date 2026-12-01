@@ -1,0 +1,116 @@
+/**
+ * Run lifecycle of a day's visualization: every run gets a fresh surface and
+ * `VizContext`, and replacing a run aborts the previous one and calls its cleanup.
+ */
+import { normalizeInput, type Part } from "../domain/day";
+import {
+  defaultOptions,
+  type Cleanup,
+  type DayVisualization,
+  type VizContext,
+  type VizOption,
+} from "../domain/visualization";
+import type { Playback } from "./playback";
+import type { DrawingSurface, FrameScheduler, StatusReporter } from "./ports";
+
+export interface RunnerDeps {
+  day: number;
+  visualization: DayVisualization | undefined;
+  surface: DrawingSurface;
+  frames: FrameScheduler;
+  status: StatusReporter;
+  playback: Playback;
+}
+
+export interface RunRequest {
+  input: string;
+  part: Part;
+  /** Chosen option values; missing ones fall back to each option's default. */
+  options?: Readonly<Record<string, string>>;
+}
+
+export interface VisualizationRunner {
+  /** Options the day's visualization declares (rendered as selects by the UI). */
+  readonly options: readonly VizOption[];
+  /** Stops the current run, if any, and starts a new one. */
+  run(request: RunRequest): Promise<void>;
+  /** Aborts the current run and calls its cleanup. */
+  stop(): void;
+}
+
+export function createVisualizationRunner(deps: RunnerDeps): VisualizationRunner {
+  const { day, visualization, surface, frames, status, playback } = deps;
+  const options = visualization?.options ?? [];
+  let controller: AbortController | undefined;
+  let cleanup: Cleanup | void;
+
+  function stop() {
+    controller?.abort();
+    controller = undefined;
+    cleanup?.();
+    cleanup = undefined;
+  }
+
+  /** Why this request can't run, if it can't. */
+  function blocker({ input, part }: RunRequest): string | undefined {
+    if (!visualization) return `Day ${day} has no visualization yet`;
+    if (visualization.parts && !visualization.parts.includes(part)) {
+      return `Part ${part} has no visualization`;
+    }
+    if (!input.trim()) return "Paste an input to start";
+    return undefined;
+  }
+
+  function loop(signal: AbortSignal, frame: (time: number, dt: number) => boolean | void) {
+    let last: number | undefined;
+    const tick = (time: number) => {
+      if (signal.aborted) return;
+      const dt = last === undefined ? 0 : time - last;
+      last = time;
+      if (frame(time, dt) === false) return;
+      frames(tick);
+    };
+    frames(tick);
+  }
+
+  async function run(request: RunRequest) {
+    stop();
+    status("");
+
+    const message = blocker(request);
+    if (message !== undefined || !visualization) {
+      surface.showMessage(message ?? "");
+      return;
+    }
+
+    const ac = new AbortController();
+    controller = ac;
+
+    const context: VizContext = {
+      ...surface.prepare(),
+      input: normalizeInput(request.input),
+      part: request.part,
+      signal: ac.signal,
+      loop: (frame) => loop(ac.signal, frame),
+      status(text) {
+        if (!ac.signal.aborted) status(text);
+      },
+      options: { ...defaultOptions(options), ...request.options },
+      play(timeline) {
+        if (!ac.signal.aborted) playback.load(timeline, ac.signal);
+      },
+    };
+
+    try {
+      const result = await visualization.run(context);
+      if (ac.signal.aborted) result?.();
+      else cleanup = result;
+    } catch (error) {
+      if (ac.signal.aborted) return;
+      console.error(error);
+      status(`Error: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  return { options, run, stop };
+}

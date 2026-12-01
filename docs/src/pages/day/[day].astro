@@ -1,0 +1,23 @@
+---
+import type { GetStaticPaths } from "astro";
+import { catalog } from "../../container";
+import type { Day } from "../../domain/day";
+import Stage from "../../ui/components/Stage.astro";
+import Layout from "../../ui/layouts/Layout.astro";
+
+export const getStaticPaths = (() =>
+  catalog.days.map((day) => ({
+    params: { day: String(day.number) },
+    props: { day },
+  }))) satisfies GetStaticPaths;
+
+interface Props {
+  day: Day;
+}
+
+const { day } = Astro.props;
+---
+
+<Layout title={day.label} currentDay={day.number}>
+  <Stage day={day} />
+</Layout>

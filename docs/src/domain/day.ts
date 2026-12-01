@@ -1,0 +1,52 @@
+/**
+ * A puzzle day as the site sees it: what it declares and what it ships.
+ * Pure: no framework, DOM or storage access.
+ */
+
+export type Part = 1 | 2;
+export const PARTS: readonly Part[] = [1, 2];
+
+/** Static info about a day, declared in `src/days/day-XX/meta.ts`. */
+export interface DayMeta {
+  /** Puzzle title, e.g. "Historian Hysteria". */
+  title?: string;
+  /** Short note about the approach or what the visualization shows. */
+  description?: string;
+}
+
+export function defineDay(meta: DayMeta): DayMeta {
+  return meta;
+}
+
+/** What a day folder ships besides its metadata. */
+export interface DayAssets {
+  hasVisualization: boolean;
+}
+
+export interface Day {
+  number: number;
+  /** "Day N". */
+  label: string;
+  /** Puzzle title, if declared. */
+  puzzleTitle?: string;
+  /** Puzzle title if declared, otherwise the label. */
+  title: string;
+  description?: string;
+  hasVisualization: boolean;
+}
+
+export function createDay(number: number, meta: DayMeta, assets: DayAssets): Day {
+  const label = `Day ${number}`;
+  return {
+    number,
+    label,
+    puzzleTitle: meta.title,
+    title: meta.title ?? label,
+    description: meta.description,
+    hasVisualization: assets.hasVisualization,
+  };
+}
+
+export function normalizeInput(raw: string): string {
+  return raw.replace(/\r\n/g, "\n");
+}

@@ -1,0 +1,57 @@
+---
+import { catalog } from "../container";
+import Layout from "../ui/layouts/Layout.astro";
+import { dayUrl } from "../ui/routes";
+
+const first = catalog.days.find((day) => day.hasVisualization) ?? catalog.days[0];
+---
+
+<Layout>
+  <div class="welcome">
+    <h1>Pick a day</h1>
+    <p>Choose a day on the left, or use <kbd>←</kbd> / <kbd>→</kbd> once inside one.</p>
+    {first && <a class="start" href={dayUrl(first.number)}>Open {first.label}</a>}
+  </div>
+</Layout>
+
+<style>
+  .welcome {
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  h1 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 26px;
+  }
+
+  p {
+    margin: 0;
+    color: var(--muted);
+  }
+
+  kbd {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    padding: 1px 6px;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background: var(--surface);
+  }
+
+  .start {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 0 16px;
+    border-radius: var(--radius-sm);
+    background: var(--accent);
+    color: var(--on-accent);
+    font-weight: 500;
+    text-decoration: none;
+  }
+</style>
