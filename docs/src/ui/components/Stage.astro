@@ -429,13 +429,16 @@ const hasCode = files.some(({ file }) => file);
     gap: 6px;
   }
 
+  /* The box is always 6px tall and only its clip grows (4px -> 6px, from the
+     middle): animating `height` changed the player's height, which resized
+     the canvas (clearing and redrawing it) on every frame of the transition. */
   .segments :global(.bar) {
     position: relative;
-    height: 4px;
-    border-radius: 2px;
+    height: 6px;
     background: var(--track);
     overflow: hidden;
-    transition: height 0.12s;
+    clip-path: inset(1px 0 round 2px);
+    transition: clip-path 0.12s;
   }
 
   .segments :global(.fill) {
@@ -452,19 +455,16 @@ const hasCode = files.some(({ file }) => file);
     text-overflow: ellipsis;
   }
 
-  .segments :global(.segment.current .bar) {
-    height: 6px;
-  }
-
   .segments :global(.segment.current .label) {
     font-weight: 600;
     color: var(--accent);
   }
 
-  /* Set from the pointer position: the seek input covers the segments, so
-     :hover can't tell which one is under the pointer. */
+  /* `hovered` is set from the pointer position: the seek input covers the
+     segments, so :hover can't tell which one is under the pointer. */
+  .segments :global(.segment.current .bar),
   .segments :global(.segment.hovered .bar) {
-    height: 6px;
+    clip-path: inset(0 round 3px);
   }
 
   .thumb {
