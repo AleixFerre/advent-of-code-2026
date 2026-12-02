@@ -34,6 +34,20 @@ const PACES: Record<Version, Pace> = {
   full: { spawn: 0.4, fly: 0.9, autoSpeed: (k) => 1 + (k / 20) ** 2 },
 };
 
+/**
+ * Real seconds the counting takes to slow down by a factor of e before the
+ * sort: set so that the player's top speed (256×) comes down to 1× in 1 s.
+ * See `brake`.
+ */
+const BRAKE = 1 / Math.log(256);
+
+/**
+ * Highest auto speed with `left` timeline seconds of counting to go: it falls
+ * linearly to 1× at the end, which plays as an exponential slow-down instead
+ * of a sudden drop.
+ */
+const brake = (left: number) => 1 + Math.max(0, left) / BRAKE;
+
 const PAD = 16;
 const TAPE_Y = 24;
 const GRID_TOP = 76;
@@ -857,7 +871,8 @@ export default defineVisualization({
       draw: (t) => draw(scene, t),
       autoSpeed(t) {
         if (t < schedule.accStart || t > schedule.accEnd) return 1;
-        return pace.autoSpeed((t - schedule.accStart) / pace.spawn);
+        const speedUp = pace.autoSpeed((t - schedule.accStart) / pace.spawn);
+        return Math.min(speedUp, brake(schedule.accEnd - t));
       },
       chapters: chapters(schedule),
       trace: (t) => trace(model, schedule, t),
