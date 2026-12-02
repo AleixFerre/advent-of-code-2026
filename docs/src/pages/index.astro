@@ -1,57 +1,49 @@
 ---
-import { catalog } from "../container";
+import { catalog, solutions } from "../container";
+import { PARTS } from "../domain/day";
+import Progress from "../ui/components/Progress.astro";
 import Layout from "../ui/layouts/Layout.astro";
-import { dayUrl } from "../ui/routes";
 
-const first = catalog.days.find((day) => day.hasVisualization) ?? catalog.days[0];
+// A part counts as solved (a star) when its solution file exists.
+const stars = new Map(
+  await Promise.all(
+    catalog.days.map(async (day) => {
+      const files = await Promise.all(PARTS.map((part) => solutions.load(day.number, part)));
+      return [day.number, files.filter(Boolean).length] as const;
+    }),
+  ),
+);
 ---
 
 <Layout>
-  <div class="welcome">
-    <h1>Pick a day</h1>
-    <p>Choose a day on the left, or use <kbd>←</kbd> / <kbd>→</kbd> once inside one.</p>
-    {first && <a class="start" href={dayUrl(first.number)}>Open {first.label}</a>}
+  <div class="home">
+    <h1>Every puzzle, animated</h1>
+
+    <Progress slots={catalog.calendar()} stars={stars} />
   </div>
 </Layout>
 
 <style>
-  .welcome {
+  /* At least the height left under the header;
+     it only grows past it (and scrolls) when the content can't fit. */
+  .home {
+    min-height: 100%;
     padding: 24px;
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
-    gap: 12px;
+    gap: 16px;
   }
 
   h1 {
     margin: 0;
     font-family: var(--font-display);
     font-size: 26px;
+    line-height: 1.2;
   }
 
-  p {
-    margin: 0;
-    color: var(--muted);
-  }
-
-  kbd {
-    font-family: var(--font-mono);
-    font-size: 12px;
-    padding: 1px 6px;
-    border: 1px solid var(--border-strong);
-    border-radius: 6px;
-    background: var(--surface);
-  }
-
-  .start {
-    display: inline-flex;
-    align-items: center;
-    min-height: 40px;
-    padding: 0 16px;
-    border-radius: var(--radius-sm);
-    background: var(--accent);
-    color: var(--on-accent);
-    font-weight: 500;
-    text-decoration: none;
+  @media (max-width: 760px) {
+    .home {
+      padding: 16px;
+    }
   }
 </style>

@@ -1,0 +1,261 @@
+---
+import { TOTAL_DAYS, type CalendarSlot } from "../../domain/calendar";
+import { PARTS } from "../../domain/day";
+import { dayUrl } from "../routes";
+
+interface Props {
+  slots: CalendarSlot[];
+  /** Parts solved per day number (days without an entry have none). */
+  stars: ReadonlyMap<number, number>;
+}
+
+const { slots, stars } = Astro.props;
+const totalStars = [...stars.values()].reduce((sum, n) => sum + n, 0);
+const solvedDays = slots.filter((slot) => slot.day).length;
+const maxStars = TOTAL_DAYS * PARTS.length;
+const pad = (n: number) => String(n).padStart(2, "0");
+const starLabel = (n: number) => `${n} star${n === 1 ? "" : "s"}`;
+---
+
+<section class="progress" aria-label="Progress" data-progress>
+  <div class="stats">
+    <div class="stat">
+      <span class="value"><span class="star" aria-hidden="true">★</span>{totalStars}<small>/{maxStars}</small></span>
+      <span class="label">Stars</span>
+    </div>
+    <div class="stat">
+      <span class="value">{solvedDays}<small>/{TOTAL_DAYS}</small></span>
+      <span class="label">Days solved</span>
+    </div>
+    <div class="stat next" data-next hidden>
+      <span class="value mono" data-countdown></span>
+      <span class="label" data-next-label></span>
+    </div>
+  </div>
+
+  <ol class="track">
+    {
+      slots.map(({ number, day }) => {
+        const n = stars.get(number) ?? 0;
+        return (
+          <li data-day={number} data-state={day ? "solved" : "locked"} data-stars={n}>
+            {day ? (
+              <a class="cell" href={dayUrl(number)} title={`${day.title} · ${starLabel(n)}`}>
+                <span class="bar" />
+                <span class="num">{pad(number)}</span>
+                <span class="sr">{`${day.label}, ${starLabel(n)}`}</span>
+              </a>
+            ) : (
+              <span class="cell" data-cell>
+                <span class="bar" />
+                <span class="num">{pad(number)}</span>
+                <span class="sr" data-sr>{`Day ${number}, locked`}</span>
+              </span>
+            )}
+          </li>
+        );
+      })
+    }
+  </ol>
+</section>
+
+<script>
+  import { isUnlocked, nextUnlock, unlockTime } from "../../domain/calendar";
+
+  const pad = (n: number) => String(n).padStart(2, "0");
+
+  /** "13:22:05", or "2d 13:22:05" when more than a day away. */
+  function countdown(ms: number): string {
+    const s = Math.max(0, Math.ceil(ms / 1000));
+    const days = Math.floor(s / 86_400);
+    const clock = `${pad(Math.floor((s % 86_400) / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
+    return days > 0 ? `${days}d ${clock}` : clock;
+  }
+
+  for (const root of document.querySelectorAll<HTMLElement>("[data-progress]")) {
+    const next = root.querySelector<HTMLElement>("[data-next]")!;
+    const value = root.querySelector<HTMLElement>("[data-countdown]")!;
+    const label = root.querySelector<HTMLElement>("[data-next-label]")!;
+    const pending = [...root.querySelectorAll<HTMLElement>("li:not([data-state='solved'])")];
+
+    // Unsolved days are rendered locked; whether they're out yet depends on the viewer's clock.
+    const update = () => {
+      const now = new Date();
+      for (const li of pending) {
+        const day = Number(li.dataset.day);
+        const open = isUnlocked(day, now);
+        li.dataset.state = open ? "open" : "locked";
+        li.querySelector<HTMLElement>("[data-cell]")!.title = open ? `Day ${day} · out now` : `Day ${day} · locked`;
+        li.querySelector<HTMLElement>("[data-sr]")!.textContent = `Day ${day}, ${open ? "out, not solved yet" : "locked"}`;
+      }
+
+      const day = nextUnlock(now);
+      next.hidden = day === undefined;
+      if (day === undefined) return;
+      value.textContent = countdown(unlockTime(day).getTime() - now.getTime());
+      label.textContent = `Until Day ${day} unlocks`;
+    };
+
+    update();
+    setInterval(update, 1000);
+  }
+</script>
+
+<style>
+  .progress {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    padding: 20px 24px 18px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+
+  [hidden] {
+    display: none !important;
+  }
+
+  .stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 40px;
+  }
+
+  .stat {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .next {
+    margin-left: auto;
+    text-align: right;
+  }
+
+  .value {
+    font-family: var(--font-display);
+    font-size: 28px;
+    font-weight: 700;
+    line-height: 1.1;
+    letter-spacing: -0.01em;
+  }
+
+  .value small {
+    font-size: 16px;
+    font-weight: 500;
+    color: var(--faint);
+  }
+
+  .value.mono {
+    font-family: var(--font-mono);
+    font-size: 24px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.25;
+  }
+
+  .star {
+    margin-right: 6px;
+    color: var(--accent);
+  }
+
+  .label {
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  /* --- one segment per day ---------------------------------------------- */
+
+  .track {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .cell {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 4px 0;
+    border-radius: 6px;
+    text-decoration: none;
+    color: var(--faint);
+  }
+
+  .bar {
+    height: 10px;
+    border-radius: 5px;
+    background: var(--surface-alt);
+    transition: transform 0.12s;
+  }
+
+  .num {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    text-align: center;
+  }
+
+  /* Solved: filled ink, half filled with only one star. */
+  [data-state="solved"] .bar {
+    background: var(--accent);
+  }
+
+  [data-state="solved"][data-stars="1"] .bar {
+    background: linear-gradient(90deg, var(--accent) 50%, var(--ink-soft) 50%);
+  }
+
+  [data-state="solved"][data-stars="0"] .bar {
+    background: var(--ink-soft);
+  }
+
+  [data-state="solved"] .num {
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  a.cell:hover .bar {
+    transform: scaleY(1.4);
+  }
+
+  /* Out but not solved yet: an outline waiting to be filled. */
+  [data-state="open"] .bar {
+    background: var(--ink-tint);
+    box-shadow: inset 0 0 0 1.5px var(--accent);
+  }
+
+  [data-state="open"] .num {
+    color: var(--text);
+  }
+
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  @media (max-width: 760px) {
+    .progress {
+      padding: 16px;
+    }
+
+    .stats {
+      gap: 12px 24px;
+    }
+
+    .next {
+      margin-left: 0;
+      text-align: left;
+    }
+
+    .track {
+      gap: 3px;
+    }
+  }
+</style>
