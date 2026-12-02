@@ -1,5 +1,5 @@
 # Builds the visualizations site (docs/) and publishes it on GitHub Pages,
-# served under the account's custom domain: https://www.aleixferre.com/advent-of-code-2026/
+# served under the account's projects domain: https://projects.aleixferre.com/advent-of-code-2026/
 name: Deploy visualizations
 
 on:

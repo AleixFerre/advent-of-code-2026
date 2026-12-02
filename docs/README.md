@@ -154,12 +154,12 @@ Each select keeps the width of its widest choice, so switching never shifts the 
 
 ## Deploying
 
-The site is live at **https://www.aleixferre.com/advent-of-code-2026/**. `.github/workflows/deploy-docs.yml` builds it and publishes it on GitHub Pages on every push to `main` that touches `docs/` or a `day-*/` folder (or by hand from the Actions tab). The domain is the account's GitHub Pages custom domain; the workflow reads it and the sub-path from `actions/configure-pages`.
+The site is live at **https://projects.aleixferre.com/advent-of-code-2026/**. `.github/workflows/deploy-docs.yml` builds it and publishes it on GitHub Pages on every push to `main` that touches `docs/` or a `day-*/` folder (or by hand from the Actions tab). The domain is the custom domain of the account's user site (the `AleixFerre.github.io` repo), which every project with Pages inherits; the workflow reads it and the sub-path from `actions/configure-pages`.
 
 To build for a sub-path yourself, set `ASTRO_SITE` and `ASTRO_BASE`:
 
 ```bash
-ASTRO_SITE=https://www.aleixferre.com ASTRO_BASE=/advent-of-code-2026 bun run build
+ASTRO_SITE=https://projects.aleixferre.com ASTRO_BASE=/advent-of-code-2026 bun run build
 ```
 
 (In Git Bash on Windows, prefix it with `MSYS_NO_PATHCONV=1`, or `/advent-of-code-2026` gets rewritten as a Windows path.)
