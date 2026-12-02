@@ -12,6 +12,7 @@ import {
 } from "./application/visualization-runner";
 import { animationFrames, createCanvasSurface } from "./infrastructure/canvas-surface";
 import { viteDayRepository } from "./infrastructure/vite-day-repository";
+import { silentSound } from "./infrastructure/silent-sound";
 import { createWebAudioSound } from "./infrastructure/web-audio-sound";
 import { viteSolutionRepository } from "./infrastructure/vite-solution-repository";
 
@@ -51,4 +52,28 @@ export async function createStageServices(
     sound,
   });
   return { runner, playback, sound };
+}
+
+export interface PreviewServices {
+  runner: VisualizationRunner;
+  playback: Playback;
+}
+
+/** Services for a muted, controls-free preview of a day (the home page). */
+export async function createPreviewServices(
+  day: number,
+  canvas: HTMLCanvasElement,
+  status: StatusReporter,
+): Promise<PreviewServices> {
+  const playback = createPlayback(animationFrames);
+  const runner = createVisualizationRunner({
+    day,
+    visualization: await viteDayRepository.loadVisualization(day),
+    surface: createCanvasSurface(canvas),
+    frames: animationFrames,
+    status,
+    playback,
+    sound: silentSound,
+  });
+  return { runner, playback };
 }

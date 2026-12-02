@@ -3,7 +3,7 @@
  * `VizContext`, and replacing a run aborts the previous one and calls its cleanup.
  * A resize keeps the run going: the surface is refitted and the run told.
  */
-import { normalizeInput, type Part } from "../domain/day";
+import { normalizeInput, PARTS, type Part } from "../domain/day";
 import {
   defaultOptions,
   type Cleanup,
@@ -34,6 +34,8 @@ export interface RunRequest {
 export interface VisualizationRunner {
   /** Options the day's visualization declares (rendered as selects by the UI). */
   readonly options: readonly VizOption[];
+  /** Parts the day's visualization can show (none when the day has no visualization). */
+  readonly parts: readonly Part[];
   /** Stops the current run, if any, and starts a new one. */
   run(request: RunRequest): Promise<void>;
   /** Aborts the current run and calls its cleanup. */
@@ -48,6 +50,7 @@ export interface VisualizationRunner {
 export function createVisualizationRunner(deps: RunnerDeps): VisualizationRunner {
   const { day, visualization, surface, frames, status, playback, sound } = deps;
   const options = visualization?.options ?? [];
+  const parts = visualization ? (visualization.parts ?? PARTS) : [];
   let controller: AbortController | undefined;
   let cleanup: Cleanup | void;
   /** Last request run, to re-run it on resize when the visualization can't adapt. */
@@ -150,5 +153,5 @@ export function createVisualizationRunner(deps: RunnerDeps): VisualizationRunner
     }
   }
 
-  return { options, run, stop, resize };
+  return { options, parts, run, stop, resize };
 }

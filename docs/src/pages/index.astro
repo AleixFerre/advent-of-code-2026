@@ -1,6 +1,7 @@
 ---
 import { catalog, solutions } from "../container";
 import { PARTS } from "../domain/day";
+import DayPreview from "../ui/components/DayPreview.astro";
 import Progress from "../ui/components/Progress.astro";
 import Layout from "../ui/layouts/Layout.astro";
 
@@ -13,6 +14,10 @@ const stars = new Map(
     }),
   ),
 );
+
+// The most recent day, preferring one that has something to watch.
+const latest = [...catalog.days].reverse();
+const featured = latest.find((day) => day.hasVisualization) ?? latest[0];
 ---
 
 <Layout>
@@ -20,12 +25,14 @@ const stars = new Map(
     <h1>Every puzzle, animated</h1>
 
     <Progress slots={catalog.calendar()} stars={stars} />
+
+    {featured && <DayPreview day={featured} stars={stars.get(featured.number) ?? 0} />}
   </div>
 </Layout>
 
 <style>
-  /* At least the height left under the header;
-     it only grows past it (and scrolls) when the content can't fit. */
+  /* At least the height left under the header, which the preview card fills;
+     it only grows past it (and scrolls) when the content can't fit, e.g. on phones. */
   .home {
     min-height: 100%;
     padding: 24px;

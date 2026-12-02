@@ -1,0 +1,299 @@
+---
+import { PARTS, type Day } from "../../domain/day";
+import { dayUrl } from "../routes";
+
+interface Props {
+  day: Day;
+  /** Parts solved. */
+  stars: number;
+}
+
+const { day, stars } = Astro.props;
+const href = dayUrl(day.number);
+---
+
+<section class="featured" aria-labelledby="featured-title" data-preview={day.hasVisualization ? "" : undefined} data-day={day.number}>
+  {
+    day.hasVisualization && (
+      <a class="screen" href={href} tabindex="-1" aria-hidden="true">
+        <canvas />
+        <span class="track">
+          <span class="fill" data-fill />
+        </span>
+        <span class="ring" />
+
+      </a>
+    )
+  }
+
+  <div class="info">
+    <span class="eyebrow">Latest solved</span>
+    <h2 id="featured-title">
+      {day.label}{day.puzzleTitle && <span class="title"> · {day.puzzleTitle}</span>}
+    </h2>
+    <p class="stars" aria-label={`${stars} of ${PARTS.length} stars`}>
+      {PARTS.map((part) => <span class:list={["star", { earned: part <= stars }]}>★</span>)}
+    </p>
+    {day.description && <p class="description">{day.description}</p>}
+
+    {
+      day.hasVisualization && (
+        <p class="now" aria-hidden="true">
+          <span class="dot" title="Live preview" />
+          <strong data-part>Part 1</strong>
+          <span data-chapter hidden />
+          <span class="status" data-status />
+        </p>
+      )
+    }
+
+    <a class="open" href={href}>
+      Open {day.label}
+      <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+        <path d="M2.5 7h9M7.5 3l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path>
+      </svg>
+    </a>
+  </div>
+</section>
+
+<script>
+  import { createPreviewServices, inputs } from "../../container";
+  import { mountPreview } from "../preview-controller";
+
+  for (const root of document.querySelectorAll<HTMLElement>("[data-preview]")) {
+    mountPreview(root, { inputs, createPreviewServices });
+  }
+</script>
+
+<style>
+  /* Grows into whatever height the page leaves. Never shrinks below its
+     content (overflow: hidden would otherwise let it clip the info column). */
+  .featured {
+    flex: 1 1 0;
+    min-height: min-content;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 23rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+
+  [hidden] {
+    display: none !important;
+  }
+
+  /* --- live canvas ---------------------------------------------------------- */
+
+  .screen {
+    position: relative;
+    display: block;
+    min-height: 280px;
+    border-right: 1px solid var(--border);
+    /* The dot grid sits behind the canvas, so it stays put while the drawing fades between parts. */
+    background-color: var(--surface);
+    background-image: radial-gradient(var(--grid-dot) 1px, transparent 1.2px);
+    background-size: 16px 16px;
+  }
+
+  /* Taken out of the flow: a canvas's automatic size follows its backing
+     store, which the runner rescales on every resize. */
+  canvas {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    font-family: var(--font-mono);
+  }
+
+  .dot {
+    align-self: center;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    animation: pulse 1.6s ease-in-out infinite;
+  }
+
+  @keyframes pulse {
+    50% {
+      opacity: 0.3;
+    }
+  }
+
+  /* Hover feedback drawn around the canvas, never over the drawing: every
+     edge of it is used by some visualization (tape, counters, formula).
+     Above the progress track, and rounded like the card on its outer corners
+     (the card's radius minus its 1px border) so the card doesn't clip it. */
+  .ring {
+    --inner-radius: calc(var(--radius) - 1px);
+    position: absolute;
+    inset: 0;
+    border-radius: var(--inner-radius) 0 0 var(--inner-radius);
+    box-shadow: inset 0 0 0 2px var(--accent);
+    opacity: 0;
+    transition: opacity 0.15s;
+    pointer-events: none;
+  }
+
+  .screen:hover .ring {
+    opacity: 1;
+  }
+
+  .track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 3px;
+    background: var(--surface-alt);
+  }
+
+  .fill {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+    transform: scaleX(0);
+    transform-origin: left;
+  }
+
+  /* --- info column ---------------------------------------------------------- */
+
+  .info {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 24px;
+  }
+
+  h2 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 24px;
+    font-weight: 700;
+    line-height: 1.2;
+  }
+
+  .title {
+    font-weight: 500;
+    color: var(--muted);
+  }
+
+  .stars {
+    margin: 0;
+    display: flex;
+    gap: 4px;
+    font-size: 18px;
+    line-height: 1;
+  }
+
+  .star {
+    color: var(--border-strong);
+  }
+
+  .star.earned {
+    color: var(--accent);
+  }
+
+  .description {
+    margin: 0;
+    color: var(--muted);
+  }
+
+  .now {
+    margin: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  .now strong {
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  [data-chapter]::before {
+    content: "· ";
+    color: var(--faint);
+  }
+
+  .status {
+    flex-basis: 100%;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--faint);
+  }
+
+  .open {
+    margin-top: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 0 16px;
+    border-radius: var(--radius-sm);
+    background: var(--accent);
+    color: var(--on-accent);
+    font-weight: 500;
+    text-decoration: none;
+  }
+
+  .open {
+    transition: box-shadow 0.15s;
+  }
+
+  .open svg {
+    transition: translate 0.12s;
+  }
+
+  /* Hovering the canvas points at the button it shares a link with. */
+  .open:hover svg,
+  .featured:has(.screen:hover) .open svg {
+    translate: 2px 0;
+  }
+
+  .featured:has(.screen:hover) .open {
+    box-shadow: 0 0 0 4px var(--ink-soft);
+  }
+
+  @media (max-width: 1100px) {
+    .featured {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: minmax(200px, 1fr) auto;
+    }
+
+    .screen {
+      min-height: 200px;
+    }
+
+    .screen {
+      border-right: none;
+      border-bottom: 1px solid var(--border);
+    }
+
+    /* Stacked, the canvas has the card's top corners instead. */
+    .ring {
+      border-radius: var(--inner-radius) var(--inner-radius) 0 0;
+    }
+
+    .open {
+      margin-top: 6px;
+    }
+  }
+
+  @media (max-width: 760px) {
+    .info {
+      padding: 16px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .dot {
+      display: none;
+    }
+  }
+</style>
