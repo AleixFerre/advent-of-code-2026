@@ -255,8 +255,31 @@ function createVarList(varsEl: HTMLElement, list: HTMLElement) {
   };
 }
 
+/** Lines kept visible above and below the active one when the code scrolls to it. */
+const LINE_MARGIN = 3;
+
+/**
+ * Scrolls the code panel (and only it: `scrollIntoView` would also move the
+ * page) so `line` is in view, with a few lines of context around it.
+ */
+function revealLine(line: HTMLElement) {
+  const body = line.closest<HTMLElement>(".code-body");
+  if (!body || body.scrollHeight <= body.clientHeight) return;
+  const margin = line.offsetHeight * LINE_MARGIN;
+  const top = line.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
+  if (top - margin >= body.scrollTop && top + line.offsetHeight + margin <= body.scrollTop + body.clientHeight) return;
+  // Out of view: centre it.
+  body.scrollTo({ top: top - (body.clientHeight - line.offsetHeight) / 2, behavior: "smooth" });
+}
+
+/** The solution file shown in the code panel: a part, and the alternative picked for it ("" is the main one). */
+interface CodeView {
+  part: Part;
+  variant: string;
+}
+
 /** Highlights the line the visualization says is running, and lists its variables. */
-function bindCode(root: HTMLElement, playback: Playback, getPart: () => Part) {
+function bindCode(root: HTMLElement, playback: Playback, getView: () => CodeView) {
   const varList = createVarList(
     root.querySelector<HTMLElement>("[data-vars]")!,
     root.querySelector<HTMLElement>("[data-var-list]")!,
@@ -270,6 +293,13 @@ function bindCode(root: HTMLElement, playback: Playback, getPart: () => Part) {
   let pendingVars: Readonly<Record<string, string | number>> = {};
   let timer: ReturnType<typeof setTimeout> | undefined;
 
+  // The panel can shrink after a line is revealed (the variables show up
+  // under it) or appear (a part switch): keep the active line in view.
+  const bodies = new ResizeObserver(() => {
+    if (active) revealLine(active);
+  });
+  for (const body of root.querySelectorAll<HTMLElement>(".code-body")) bodies.observe(body);
+
   const flushVars = () => {
     clearTimeout(timer);
     timer = undefined;
@@ -277,30 +307,32 @@ function bindCode(root: HTMLElement, playback: Playback, getPart: () => Part) {
     varList.show(pendingVars);
   };
 
-  function findLine(part: Part, text: string): HTMLElement | undefined {
-    const key = `${part}:${text}`;
+  function findLine({ part, variant }: CodeView, text: string): HTMLElement | undefined {
+    const key = `${part}:${variant}:${text}`;
     if (!lineCache.has(key)) {
-      const lines = root.querySelectorAll<HTMLElement>(`[data-code-part="${part}"] .line`);
+      const body = `[data-code-part="${part}"][data-code-variant="${variant}"]`;
+      const lines = root.querySelectorAll<HTMLElement>(`${body} .line`);
       lineCache.set(key, [...lines].find((line) => line.textContent?.includes(text)));
     }
     return lineCache.get(key);
   }
 
   playback.subscribe((state) => {
-    const part = getPart();
+    const view = getView();
     const trace = state.loaded ? state.trace : undefined;
-    const key = JSON.stringify([part, trace]);
+    const key = JSON.stringify([view, trace]);
     if (key === lastKey) return;
     lastKey = key;
 
-    const line = trace ? findLine(part, trace.line) : undefined;
+    const line = trace ? findLine(view, trace.line) : undefined;
     if (line !== active) {
       active?.classList.remove("active");
       line?.classList.add("active");
       active = line;
+      if (line) revealLine(line);
     }
 
-    const run = state.loaded ? String(part) : "";
+    const run = state.loaded ? `${view.part}:${view.variant}` : "";
     if (run !== lastRun) {
       lastRun = run;
       clearTimeout(timer);
@@ -525,6 +557,8 @@ export async function mountStage(root: HTMLElement, { inputs, createStageService
     if (statusEl.textContent !== text) statusEl.textContent = text;
   });
   let part: Part = 1;
+  /** The solution tab picked in each part ("" is the main file). */
+  const variants: Record<Part, string> = { 1: "", 2: "" };
 
   // The random input comes from a seed kept in the URL while it's in use, so
   // a link replays the same input. A link with a seed opens on that input.
@@ -535,9 +569,15 @@ export async function mountStage(root: HTMLElement, { inputs, createStageService
   let offered = availableOptions(runner.options, random);
   const options = defaultOptions(offered, urlSeed !== undefined);
 
-  const run = () => {
+  const run = async () => {
     showSeed(usesInput(offered, options) ? seed : undefined);
-    return runner.run({ input: random?.text ?? "", part, options });
+    await runner.run({ input: random?.text ?? "", part, variant: variants[part] || undefined, options });
+    // Starting a run hides the player's controls for a moment, so the canvas is
+    // fitted while it is taller than it ends up. The size on screen is back to
+    // what the resize observer last saw, so it never fires: refit here instead.
+    const { width, height } = canvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) runner.resize();
   };
 
   const showSeed = bindReroll(root, () => {
@@ -552,12 +592,15 @@ export async function mountStage(root: HTMLElement, { inputs, createStageService
   renderOptions(optionsEl, offered, options, run);
   bindTransport(root, playback);
   bindVolume(root, sound);
-  bindCode(root, playback, () => part);
+  bindCode(root, playback, () => ({ part, variant: variants[part] }));
 
-  /** Shows only the elements whose `attribute` names the current part. */
-  const showPart = (attribute: string) => {
-    for (const el of root.querySelectorAll<HTMLElement>(`[${attribute}]`)) {
-      el.hidden = el.getAttribute(attribute) !== String(part);
+  /** Shows the current part's file name (or tabs) and only the code of the file picked in it. */
+  const showCode = () => {
+    for (const el of root.querySelectorAll<HTMLElement>("[data-code-name]")) {
+      el.hidden = el.dataset.codeName !== String(part);
+    }
+    for (const el of root.querySelectorAll<HTMLElement>("[data-code-part]")) {
+      el.hidden = el.dataset.codePart !== String(part) || el.dataset.codeVariant !== variants[part];
     }
   };
 
@@ -565,10 +608,24 @@ export async function mountStage(root: HTMLElement, { inputs, createStageService
     button.addEventListener("click", () => {
       part = Number(button.dataset.part) as Part;
       for (const b of partButtons) b.setAttribute("aria-pressed", String(b === button));
-      showPart("data-code-part");
-      showPart("data-code-name");
+      showCode();
       run();
     });
+  }
+
+  // Alternative solutions: a tab per file, and the visualization follows the one picked.
+  for (const group of root.querySelectorAll<HTMLElement>("[data-code-name]")) {
+    const tabs = [...group.querySelectorAll<HTMLButtonElement>("[data-variant]")];
+    for (const tab of tabs) {
+      tab.addEventListener("click", () => {
+        const variant = tab.dataset.variant ?? "";
+        if (variant === variants[part]) return;
+        variants[part] = variant;
+        for (const t of tabs) t.setAttribute("aria-pressed", String(t === tab));
+        showCode();
+        run();
+      });
+    }
   }
 
   runButton.addEventListener("click", run);

@@ -9,10 +9,11 @@ interface Props {
 
 const { day } = Astro.props;
 
-const files = await Promise.all(
-  PARTS.map(async (part) => ({ part, file: await solutions.load(day.number, part) })),
+// Each part's main solution first, then its alternatives (dayN-2-alt.ts), shown as tabs.
+const parts = await Promise.all(
+  PARTS.map(async (part) => ({ part, files: await solutions.loadAll(day.number, part) })),
 );
-const hasCode = files.some(({ file }) => file);
+const hasCode = parts.some(({ files }) => files.length > 0);
 ---
 
 <section class="stage" data-stage data-day={day.number} data-preview-frame={day.previewFrame}>
@@ -20,7 +21,6 @@ const hasCode = files.some(({ file }) => file);
     <div class="title-row">
       <h1>{day.label}{day.puzzleTitle && <span> · {day.puzzleTitle}</span>}</h1>
       <div class="toolbar">
-        <div class="options" data-options hidden></div>
         <button type="button" class="reroll" data-reroll hidden aria-label="Another random input">
           <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
             <rect x="2" y="2" width="12" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="1.5"></rect>
@@ -30,6 +30,7 @@ const hasCode = files.some(({ file }) => file);
           </svg>
           <span class="seed" data-seed></span>
         </button>
+        <div class="options" data-options hidden></div>
       </div>
     </div>
 
@@ -126,11 +127,21 @@ const hasCode = files.some(({ file }) => file);
     </div>
     <div class="code-head">
       {
-        files.map(({ part, file }) => (
-          <span class="file-name" data-code-name={part} hidden={part !== 1}>
-            {file?.name ?? `Part ${part}`}
-          </span>
-        ))
+        parts.map(({ part, files }) =>
+          files.length > 1 ? (
+            <div class="variants" role="group" aria-label={`Part ${part} solution`} data-code-name={part} hidden={part !== 1}>
+              {files.map((file, i) => (
+                <button type="button" data-variant={file.variant ?? ""} aria-pressed={i === 0 ? "true" : "false"}>
+                  {file.name}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <span class="file-name" data-code-name={part} hidden={part !== 1}>
+              {files[0]?.name ?? `Part ${part}`}
+            </span>
+          ),
+        )
       }
       <div class="parts" role="group" aria-label="Part">
         {
@@ -144,17 +155,21 @@ const hasCode = files.some(({ file }) => file);
     </div>
 
     {
-      files.map(({ part, file }) => (
-        <div class="code-body" data-code-part={part} hidden={part !== 1}>
-          {file ? (
-            <Code code={file.source.trimEnd()} lang="ts" theme="github-light" />
-          ) : (
-            <p class="no-code">
-              {hasCode ? `No solution file for part ${part}.` : "No solution file found for this day."}
-            </p>
-          )}
-        </div>
-      ))
+      parts.flatMap(({ part, files }) =>
+        files.length > 0
+          ? files.map((file, i) => (
+              <div class="code-body" data-code-part={part} data-code-variant={file.variant ?? ""} hidden={part !== 1 || i > 0}>
+                <Code code={file.source.trimEnd()} lang="ts" theme="github-light" />
+              </div>
+            ))
+          : [
+              <div class="code-body" data-code-part={part} data-code-variant="" hidden={part !== 1}>
+                <p class="no-code">
+                  {hasCode ? `No solution file for part ${part}.` : "No solution file found for this day."}
+                </p>
+              </div>,
+            ],
+      )
     }
 
     <div class="vars" data-vars hidden>
@@ -795,6 +810,10 @@ const hasCode = files.some(({ file }) => file);
     flex-direction: column;
     background: var(--surface);
     border-left: 1px solid var(--border);
+    /* A long solution must not make the page taller than the screen (the
+       canvas would stretch with it): the panel takes the height the main
+       column leaves and its code scrolls instead. */
+    contain: size;
   }
 
   /* Drag handle filling the main column's right padding (24px), with its
@@ -875,6 +894,36 @@ const hasCode = files.some(({ file }) => file);
     font-weight: 500;
   }
 
+  /* A part with alternative solutions: one tab per file. */
+  .variants {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    min-width: 0;
+    margin-left: -8px;
+  }
+
+  .variants button {
+    min-height: 32px;
+    padding: 0 8px;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 13px;
+  }
+
+  .variants button:hover {
+    color: var(--text);
+  }
+
+  .variants button[aria-pressed="true"] {
+    background: var(--ink-tint);
+    color: var(--accent);
+    font-weight: 500;
+  }
+
   .parts {
     display: flex;
     border: 1px solid var(--border-strong);
@@ -899,6 +948,7 @@ const hasCode = files.some(({ file }) => file);
   .code-body {
     flex: 1 1 auto;
     min-height: 0;
+    overflow-y: auto;
   }
 
   .code-body :global(pre) {
@@ -1002,7 +1052,9 @@ const hasCode = files.some(({ file }) => file);
       max-height: 72vh;
     }
 
+    /* Stacked under the canvas, the code takes its natural height again. */
     .code {
+      contain: none;
       margin: 0 24px 24px;
       border: 1px solid var(--border);
       border-radius: var(--radius);

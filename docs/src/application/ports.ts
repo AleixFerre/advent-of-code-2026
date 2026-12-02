@@ -26,12 +26,17 @@ export interface DayRepository {
 export interface SolutionFile {
   /** File name, e.g. "day1.ts". */
   name: string;
+  /** Alternative solutions only: the name after the part, e.g. "alt" for "day2-2-alt.ts". */
+  variant?: string;
   source: string;
 }
 
 /** Where each part's solution code comes from. Used at build time only. */
 export interface SolutionRepository {
+  /** The part's main solution. */
   load(day: number, part: Part): Promise<SolutionFile | undefined>;
+  /** The main solution first, then its alternatives by name. */
+  loadAll(day: number, part: Part): Promise<SolutionFile[]>;
 }
 
 export interface SurfaceFrame {

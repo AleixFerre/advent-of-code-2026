@@ -27,6 +27,8 @@ export interface RunnerDeps {
 export interface RunRequest {
   input: string;
   part: Part;
+  /** The alternative solution selected for the part, if any (see `VizContext.variant`). */
+  variant?: string;
   /** Chosen option values; missing ones fall back to each option's default. */
   options?: Readonly<Record<string, string>>;
 }
@@ -125,6 +127,7 @@ export function createVisualizationRunner(deps: RunnerDeps): VisualizationRunner
       ...surface.prepare(),
       input: normalizeInput(request.input),
       part: request.part,
+      variant: request.variant,
       signal: ac.signal,
       onResize(handler) {
         if (!ac.signal.aborted) resizeHandlers.push(handler);
