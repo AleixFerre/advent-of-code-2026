@@ -963,6 +963,19 @@ const hasCode = files.some(({ file }) => file);
     padding: 4px 8px;
     border-radius: 6px;
     background: var(--surface-alt);
+    transition: opacity 0.2s;
+  }
+
+  /* The controller pins each value to the widest one it has shown (min-width
+     in ch), so a shorter value leaves room instead of shrinking the chip. */
+  .var-list :global(strong) {
+    display: inline-block;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* A variable the current line doesn't report: kept, so the list holds still. */
+  .var-list :global(span.stale) {
+    opacity: 0.45;
   }
 
   /* --- narrower screens ----------------------------------------------------- */

@@ -209,13 +209,73 @@ function bindTransport(root: HTMLElement, playback: Playback) {
   });
 }
 
+/** Fastest the variables refresh while playing (ms), so fast playback stays readable. */
+const VARS_INTERVAL = 100;
+
+/**
+ * Lists a trace's variables as chips that hold still: each one is created
+ * once per run, keeps the width of the longest value it has shown, and stays
+ * (dimmed) when its variable drops out of the trace, so changing values never
+ * reflow the list.
+ */
+function createVarList(varsEl: HTMLElement, list: HTMLElement) {
+  const chips = new Map<string, { chip: HTMLElement; value: HTMLElement; width: number }>();
+
+  return {
+    reset() {
+      chips.clear();
+      list.replaceChildren();
+      varsEl.hidden = true;
+    },
+
+    show(vars: Readonly<Record<string, string | number>>) {
+      for (const [name, raw] of Object.entries(vars)) {
+        let entry = chips.get(name);
+        if (!entry) {
+          const chip = document.createElement("span");
+          const value = document.createElement("strong");
+          chip.append(`${name} = `, value);
+          list.append(chip);
+          entry = { chip, value, width: 0 };
+          chips.set(name, entry);
+        }
+        const text = String(raw);
+        if (entry.value.textContent !== text) entry.value.textContent = text;
+        if (text.length > entry.width) {
+          entry.width = text.length;
+          entry.value.style.minWidth = `${text.length}ch`;
+        }
+        entry.chip.classList.remove("stale");
+      }
+      for (const [name, { chip }] of chips) {
+        if (!(name in vars)) chip.classList.add("stale");
+      }
+      varsEl.hidden = chips.size === 0;
+    },
+  };
+}
+
 /** Highlights the line the visualization says is running, and lists its variables. */
 function bindCode(root: HTMLElement, playback: Playback, getPart: () => Part) {
-  const varsEl = root.querySelector<HTMLElement>("[data-vars]")!;
-  const varList = root.querySelector<HTMLElement>("[data-var-list]")!;
+  const varList = createVarList(
+    root.querySelector<HTMLElement>("[data-vars]")!,
+    root.querySelector<HTMLElement>("[data-var-list]")!,
+  );
   const lineCache = new Map<string, HTMLElement | undefined>();
   let active: HTMLElement | undefined;
   let lastKey = "";
+  /** Run the chips belong to: a new part or a new timeline starts them over. */
+  let lastRun = "";
+  let lastVarsAt = 0;
+  let pendingVars: Readonly<Record<string, string | number>> = {};
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const flushVars = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    lastVarsAt = performance.now();
+    varList.show(pendingVars);
+  };
 
   function findLine(part: Part, text: string): HTMLElement | undefined {
     const key = `${part}:${text}`;
@@ -240,17 +300,20 @@ function bindCode(root: HTMLElement, playback: Playback, getPart: () => Part) {
       active = line;
     }
 
-    const vars = Object.entries(trace?.vars ?? {});
-    varsEl.hidden = vars.length === 0;
-    varList.replaceChildren(
-      ...vars.map(([name, value]) => {
-        const chip = document.createElement("span");
-        const strong = document.createElement("strong");
-        strong.textContent = String(value);
-        chip.append(`${name} = `, strong);
-        return chip;
-      }),
-    );
+    const run = state.loaded ? String(part) : "";
+    if (run !== lastRun) {
+      lastRun = run;
+      clearTimeout(timer);
+      timer = undefined;
+      varList.reset();
+    }
+
+    // While playing, at most one refresh per interval (always ending on the
+    // latest values); paused or scrubbing, right away.
+    pendingVars = trace?.vars ?? {};
+    const wait = VARS_INTERVAL - (performance.now() - lastVarsAt);
+    if (!state.playing || wait <= 0) flushVars();
+    else timer ??= setTimeout(flushVars, wait);
   });
 }
 
