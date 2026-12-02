@@ -18,6 +18,6 @@ interface Props {
 const { day } = Astro.props;
 ---
 
-<Layout title={day.label} currentDay={day.number}>
+<Layout title={day.label} description={day.description} currentDay={day.number}>
   <Stage day={day} />
 </Layout>
