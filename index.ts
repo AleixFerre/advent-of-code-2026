@@ -1,7 +1,10 @@
 import { day1 } from "./day-1/day1";
 import { day1_2 } from "./day-1/day1-2";
+import { day2 } from "./day-2/day2";
+import { day2_2 } from "./day-2/day2-2";
+import { day2_2_alt } from "./day-2/day2-2-alt";
 
-const daysFunctions: Function[][] = [[day1, day1_2]];
+const daysFunctions: Function[][] = [[day1, day1_2], [day2, day2_2, day2_2_alt]];
 
 const dayStr = Bun.env.DAY!;
 const desiredDay = parseInt(dayStr) - 1;
