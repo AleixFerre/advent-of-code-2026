@@ -12,9 +12,13 @@ interface Props {
   /** Shown in link previews (Open Graph / Twitter) and search results. */
   description?: string;
   currentDay?: number;
+  /** Link preview image (1200×630), as a site URL from `routes`. Defaults to the site's. */
+  image?: string;
+  /** What the preview image shows, for screen readers. */
+  imageAlt?: string;
 }
 
-const { title, description, currentDay } = Astro.props;
+const { title, description, currentDay, image, imageAlt } = Astro.props;
 const siteTitle = `Advent of Code ${YEAR}`;
 const pageTitle = title ? `${title} · ${siteTitle}` : siteTitle;
 const pageDescription =
@@ -24,7 +28,8 @@ const pageDescription =
 // it's unset, so fall back to the dev server's own origin.
 const origin = Astro.site ?? Astro.url;
 const canonicalUrl = new URL(Astro.url.pathname, origin).href;
-const ogImage = new URL(url("og-image.png"), origin).href;
+const ogImage = new URL(image ?? url("og-image.png"), origin).href;
+const ogImageAlt = imageAlt ?? `${siteTitle}: animated visualizations of every puzzle`;
 ---
 
 <!doctype html>
@@ -48,7 +53,8 @@ const ogImage = new URL(url("og-image.png"), origin).href;
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content={`${siteTitle}: animated visualizations of every puzzle`} />
+    <meta property="og:image:alt" content={ogImageAlt} />
+    <meta name="twitter:image:alt" content={ogImageAlt} />
 
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content={pageTitle} />

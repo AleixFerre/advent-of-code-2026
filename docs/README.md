@@ -25,6 +25,7 @@ src/
 │  ├─ day.ts                     # Day entity, defineDay, Part
 │  ├─ calendar.ts                # YEAR, TOTAL_DAYS, calendar slots
 │  ├─ input.ts                   # random input, defineGenerator
+│  ├─ link-preview.ts            # size of the link preview image and its capture
 │  ├─ random.ts                  # seeded Rng (mulberry32), seeds
 │  ├─ sound.ts                   # sound names, options and timeline cues
 │  └─ visualization.ts           # contract: defineVisualization / VizContext
@@ -32,11 +33,13 @@ src/
 │  ├─ ports.ts                   # DayRepository, DrawingSurface, SoundPlayer, ...
 │  ├─ catalog.ts                 # list days, build the calendar
 │  ├─ inputs.ts                  # a day's random input generator
+│  ├─ stars.ts                   # stars a day has earned (one per solution file)
 │  ├─ playback.ts                # player for timelines: play/pause, seek, speed, auto speed, sound cues
 │  └─ visualization-runner.ts    # run/abort/cleanup lifecycle of a visualization
 ├─ infrastructure/               # adapters implementing the ports
 │  ├─ vite-day-repository.ts     # import.meta.glob discovery of days
 │  ├─ canvas-surface.ts          # DPR-scaled canvas, requestAnimationFrame
+│  ├─ link-preview.ts            # renders a day's link preview PNG (satori + resvg, build time)
 │  └─ web-audio-sound.ts         # sounds synthesized with Web Audio (no audio files)
 ├─ container.ts                  # composition root
 ├─ ui/                           # presentation
@@ -44,13 +47,14 @@ src/
 │  ├─ layouts/                   # Layout
 │  ├─ stage-controller.ts        # DOM wiring of the stage (no business rules)
 │  └─ routes.ts                  # base-aware URLs
-├─ pages/                        # Astro routes: index + /day/[day]/
+├─ pages/                        # Astro routes: index + /day/[day]/ + /og/day/[day].png
 └─ days/
    └─ day-XX/
       ├─ meta.ts                 # required: registers the day in the selector
       ├─ visualization.ts        # optional: canvas code (lazy-loaded, own chunk)
       ├─ generator.ts            # optional: random inputs shaped like the real one
-      └─ sample.txt              # optional: example input, imported by visualization.ts
+      ├─ sample.txt              # optional: example input, imported by visualization.ts
+      └─ og-capture.png          # generated: raw capture of the visualization, framed into its link preview
 ```
 
 Pages and Astro components get services from `container.ts`; the controllers in `ui/` receive them as arguments. To swap where days or inputs come from, write a new adapter for the port and change only `container.ts`.
@@ -169,6 +173,24 @@ Copy the real input's **shape**, not just its size: value ranges, how many disti
 While the random input is chosen, a dice button next to the select shows its seed and rolls a new one, and the URL carries `?seed=…`: a link with a seed opens straight on that same input.
 
 Each select keeps the width of its widest choice, so switching never shifts the layout.
+
+## Link previews
+
+Each day page has its own Open Graph image, `/og/day/N.png` (1200×630): a frame styled like the site, with the day number, its stars and a **capture of the day's visualization** in a card. The home page keeps the site-wide `public/og-image.png`.
+
+The capture is `src/days/day-XX/og-capture.png` (just the canvas; the number and frame are added at build time), committed, so builds (and CI) need no browser. Take it again whenever a visualization changes:
+
+```sh
+bun run og:capture
+```
+
+It builds the site, opens every day that has a visualization in the installed Chrome or Edge, jumps to a frame and saves the canvas. The frame is the last one unless the day's `meta.ts` picks another, as a share of the seek bar:
+
+```ts
+export default defineDay({ previewFrame: 0.6 });
+```
+
+Days without a capture still get an image, with the day name in the card.
 
 ## Deploying
 

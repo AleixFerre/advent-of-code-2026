@@ -15,7 +15,7 @@ const files = await Promise.all(
 const hasCode = files.some(({ file }) => file);
 ---
 
-<section class="stage" data-stage data-day={day.number}>
+<section class="stage" data-stage data-day={day.number} data-preview-frame={day.previewFrame}>
   <div class="main">
     <div class="title-row">
       <h1>{day.label}{day.puzzleTitle && <span> · {day.puzzleTitle}</span>}</h1>

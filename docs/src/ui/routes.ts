@@ -7,3 +7,8 @@ export function url(path = ""): string {
 export function dayUrl(day: number): string {
   return url(`day/${day}/`);
 }
+
+/** The day's link preview image (see `pages/og/day/[day].png.ts`). */
+export function dayPreviewImage(day: number): string {
+  return url(`og/day/${day}.png`);
+}

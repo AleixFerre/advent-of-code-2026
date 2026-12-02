@@ -12,6 +12,12 @@ export interface DayMeta {
   title?: string;
   /** Short note about the approach or what the visualization shows. */
   description?: string;
+  /**
+   * Frame of the visualization shown in the day's link preview, as a share
+   * of its seek bar: 0 is the start, 1 (the default) the last frame.
+   * Takes effect on the next `bun run og:capture`.
+   */
+  previewFrame?: number;
 }
 
 export function defineDay(meta: DayMeta): DayMeta {
@@ -33,6 +39,8 @@ export interface Day {
   title: string;
   description?: string;
   hasVisualization: boolean;
+  /** See `DayMeta.previewFrame`. */
+  previewFrame: number;
 }
 
 export function createDay(number: number, meta: DayMeta, assets: DayAssets): Day {
@@ -44,6 +52,7 @@ export function createDay(number: number, meta: DayMeta, assets: DayAssets): Day
     title: meta.title ?? label,
     description: meta.description,
     hasVisualization: assets.hasVisualization,
+    previewFrame: Math.min(1, Math.max(0, meta.previewFrame ?? 1)),
   };
 }
 

@@ -1,18 +1,12 @@
 ---
+import { starsFor } from "../application/stars";
 import { catalog, solutions } from "../container";
-import { PARTS } from "../domain/day";
 import DayPreview from "../ui/components/DayPreview.astro";
 import Progress from "../ui/components/Progress.astro";
 import Layout from "../ui/layouts/Layout.astro";
 
-// A part counts as solved (a star) when its solution file exists.
 const stars = new Map(
-  await Promise.all(
-    catalog.days.map(async (day) => {
-      const files = await Promise.all(PARTS.map((part) => solutions.load(day.number, part)));
-      return [day.number, files.filter(Boolean).length] as const;
-    }),
-  ),
+  await Promise.all(catalog.days.map(async (day) => [day.number, await starsFor(solutions, day.number)] as const)),
 );
 
 // The most recent day, preferring one that has something to watch.
