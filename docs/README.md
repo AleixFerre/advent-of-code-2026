@@ -24,12 +24,14 @@ src/
 ├─ domain/                       # pure rules, no framework / DOM / storage
 │  ├─ day.ts                     # Day entity, defineDay, Part
 │  ├─ calendar.ts                # YEAR, TOTAL_DAYS, calendar slots
+│  ├─ input.ts                   # random input, defineGenerator
+│  ├─ random.ts                  # seeded Rng (mulberry32), seeds
 │  ├─ sound.ts                   # sound names, options and timeline cues
 │  └─ visualization.ts           # contract: defineVisualization / VizContext
 ├─ application/                  # use cases + the ports they need
 │  ├─ ports.ts                   # DayRepository, DrawingSurface, SoundPlayer, ...
 │  ├─ catalog.ts                 # list days, build the calendar
-│  ├─ inputs.ts                  # load a day's full input
+│  ├─ inputs.ts                  # a day's random input generator
 │  ├─ playback.ts                # player for timelines: play/pause, seek, speed, auto speed, sound cues
 │  └─ visualization-runner.ts    # run/abort/cleanup lifecycle of a visualization
 ├─ infrastructure/               # adapters implementing the ports
@@ -47,6 +49,7 @@ src/
    └─ day-XX/
       ├─ meta.ts                 # required: registers the day in the selector
       ├─ visualization.ts        # optional: canvas code (lazy-loaded, own chunk)
+      ├─ generator.ts            # optional: random inputs shaped like the real one
       └─ sample.txt              # optional: example input, imported by visualization.ts
 ```
 
@@ -132,23 +135,38 @@ See `src/days/day-01/` for a full example (`model.ts` solves step by step, `visu
 
 ## Inputs
 
-The only way to pick an input is a day's own option select (for day 1, **Input**: *Sample* or *Full input*). There is no textarea and nothing is remembered in `localStorage`.
+The only way to pick an input is a day's own option select (for day 1, **Input**: *Sample* or *Random input*). There is no textarea and nothing is remembered in `localStorage`.
+
+**No spoilers:** the site never reads the real inputs (`../day-N/input.txt`), not even in `astro dev`. They are personal (Advent of Code asks not to publish them) and their answers are spoilers. Instead it plays **random inputs shaped like the real one**, whose answers spoil nothing.
 
 - The sample is whatever the visualization imports (e.g. `import sample from "./sample.txt?raw"`).
-- The full input reaches the run as `ctx.input`. It is the repo's `../day-N/input.txt`, **only in `astro dev`**: inputs are git-ignored and never bundled into the build.
-- A run starts even when there is no full input (`ctx.input` is then `""`), so the deployed site plays the sample. A visualization that only works on the full input should say so with `status(...)`.
+- *Random input* comes from the day's `generator.ts`, built from a seed in the browser, and reaches the run as `ctx.input` (`""` when the day has no generator).
 
-Mark choices that need the full input with `needsInput: true`; the stage hides them when there is none (always, in production builds):
-
-```ts
-choices: [{ value: "small", label: "Sample" }, { value: "full", label: "Full input", needsInput: true }],
-```
-
-A `label` can also be a function of the full input, to describe it (only called when the choice is offered):
+Mark choices that run on it with `needsInput: true`; they're only offered when the day has a generator. A `label` can be a function of the input, to name and describe it:
 
 ```ts
-{ value: "full", label: (input) => `Full input · ${parseNumbers(input).length} numbers`, needsInput: true }
+choices: [
+  { value: "small", label: "Sample" },
+  { value: "full", label: (input) => `${input.name} · ${parseNumbers(input.text).length} numbers`, needsInput: true },
+],
 ```
+
+### Random inputs
+
+`src/days/day-XX/generator.ts` (optional, lazy-loaded) returns a random input as text. Take all randomness from `rng`, so the same seed always gives the same input:
+
+```ts
+import { defineGenerator } from "../../domain/input";
+
+export default defineGenerator((rng) => {
+  // rng.next() in [0, 1), rng.int(min, max) inclusive, rng.shuffle(array) in place
+  return Array.from({ length: 2001 }, () => rng.int(101, 996)).join("\n");
+});
+```
+
+Copy the real input's **shape**, not just its size: value ranges, how many distinct values, and any structure the puzzle relies on (day 1's real input has deliberate ties at the top and bottom of the ranking, which the generator rebuilds). Look at the real input's statistics, never its answer, and pin that shape down in a `generator.test.ts` next to it (`bun run test`); see `src/days/day-01/`.
+
+While the random input is chosen, a dice button next to the select shows its seed and rolls a new one, and the URL carries `?seed=…`: a link with a seed opens straight on that same input.
 
 Each select keeps the width of its widest choice, so switching never shifts the layout.
 

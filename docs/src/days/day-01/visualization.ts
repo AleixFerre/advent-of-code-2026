@@ -816,7 +816,7 @@ export default defineVisualization({
       label: "Input",
       choices: [
         { value: "small", label: `Sample · ${countLabel(sample)}` },
-        { value: "full", label: (input) => `Full input · ${countLabel(input)}`, needsInput: true },
+        { value: "full", label: (input) => `${input.name} · ${countLabel(input.text)}`, needsInput: true },
       ],
     },
   ],

@@ -4,15 +4,15 @@
  *
  *   src/days/day-XX/meta.ts           -> registers the day (required)
  *   src/days/day-XX/visualization.ts  -> canvas code (optional, lazy-loaded)
+ *   src/days/day-XX/generator.ts      -> random input generator (optional, lazy-loaded)
  *
- * The full input comes from the repo (`../day-N/input.txt`, git-ignored) and
- * only in `astro dev`: it is never bundled into production builds.
+ * The real inputs (`../day-N/input.txt`) are never read: the site only plays
+ * samples and random inputs, so it can't spoil an answer.
  */
 import type { DayRepository } from "../application/ports";
 import type { DayMeta } from "../domain/day";
+import type { InputGenerator } from "../domain/input";
 import type { DayVisualization } from "../domain/visualization";
-
-type Loader<T> = () => Promise<T>;
 
 const metaModules = import.meta.glob<DayMeta>("../days/day-*/meta.ts", {
   eager: true,
@@ -21,9 +21,9 @@ const metaModules = import.meta.glob<DayMeta>("../days/day-*/meta.ts", {
 const vizLoaders = import.meta.glob<DayVisualization>("../days/day-*/visualization.ts", {
   import: "default",
 });
-const repoInputLoaders: Record<string, Loader<string>> = import.meta.env.DEV
-  ? import.meta.glob<string>("../../../day-*/input.txt", { query: "?raw", import: "default" })
-  : {};
+const generatorLoaders = import.meta.glob<InputGenerator>("../days/day-*/generator.ts", {
+  import: "default",
+});
 
 function dayFromPath(path: string): number {
   const match = /day-(\d+)\//.exec(path);
@@ -37,7 +37,7 @@ function byDay<T>(modules: Record<string, T>): Map<number, T> {
 
 const metaByDay = byDay(metaModules);
 const vizByDay = byDay(vizLoaders);
-const inputByDay = byDay(repoInputLoaders);
+const generatorByDay = byDay(generatorLoaders);
 
 export const viteDayRepository: DayRepository = {
   list() {
@@ -52,7 +52,7 @@ export const viteDayRepository: DayRepository = {
     return vizByDay.get(day)?.();
   },
 
-  async loadInput(day) {
-    return inputByDay.get(day)?.();
+  async loadGenerator(day) {
+    return generatorByDay.get(day)?.();
   },
 };

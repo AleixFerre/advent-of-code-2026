@@ -6,6 +6,7 @@
  * still listed, the stage just shows a placeholder.
  */
 import type { Part } from "./day";
+import type { FullInput } from "./input";
 import type { SoundCue, SoundName, SoundOptions } from "./sound";
 
 export interface VizContext {
@@ -15,7 +16,10 @@ export interface VizContext {
   /** Canvas size in CSS pixels when the run starts (see `onResize` for later sizes). */
   width: number;
   height: number;
-  /** The day's full puzzle input ("" when this build doesn't have it), with `\n` line endings. */
+  /**
+   * The day's random input ("" when the day has no generator), with `\n` line
+   * endings. `needsInput` choices run on it. The real input never reaches the site.
+   */
   input: string;
   part: Part;
   /** Aborted whenever the run is replaced (new part, option, Restart...). */
@@ -98,43 +102,68 @@ export interface VizOption {
 export interface VizChoice {
   value: string;
   /**
-   * Text shown in the select. A function receives the day's full input, for
-   * labels that describe it (e.g. how many numbers it has); it is only called
-   * on choices that can be offered, so `needsInput` ones always get the input.
+   * Text shown in the select. A `needsInput` choice can use a function of the
+   * full input it is offered with, to name and describe it
+   * (e.g. `${input.name} · 2,001 numbers`).
    */
-  label: string | ((input: string) => string);
-  /** Only offered when the day's full input is available (never in production builds). */
+  label: string | ((input: FullInput) => string);
+  /**
+   * The choice runs on `ctx.input`, the day's random input. It is only
+   * offered when the day has a generator.
+   */
   needsInput?: boolean;
+}
+
+export interface OfferedChoice {
+  value: string;
+  label: string;
+  needsInput: boolean;
 }
 
 /** An option as the UI renders it: only offerable choices, labels resolved. */
 export interface OfferedOption {
   id: string;
   label: string;
-  choices: { value: string; label: string }[];
+  choices: OfferedChoice[];
 }
 
 /**
  * Drops the choices that need the full input when there is none (and options
- * left empty), and resolves the labels that depend on the input.
+ * left empty), and resolves the labels that depend on it.
  */
-export function availableOptions(options: readonly VizOption[], input: string | undefined): OfferedOption[] {
+export function availableOptions(options: readonly VizOption[], input: FullInput | undefined): OfferedOption[] {
   return options
     .map((option) => ({
       id: option.id,
       label: option.label,
       choices: option.choices
         .filter((c) => input !== undefined || !c.needsInput)
-        .map((c) => ({ value: c.value, label: typeof c.label === "function" ? c.label(input ?? "") : c.label })),
+        .map((c) => ({
+          value: c.value,
+          label: typeof c.label === "function" ? (input ? c.label(input) : c.value) : c.label,
+          needsInput: Boolean(c.needsInput),
+        })),
     }))
     .filter((option) => option.choices.length > 0);
 }
 
+/** Whether the chosen values include a choice that runs on the full input. */
+export function usesInput(offered: readonly OfferedOption[], values: Readonly<Record<string, string>>): boolean {
+  return offered.some((o) => o.choices.some((c) => c.needsInput && c.value === values[o.id]));
+}
+
+/**
+ * First choice of every option; with `preferInput`, the first choice that runs
+ * on the full input wherever there is one (e.g. a link with a seed).
+ */
 export function defaultOptions(
-  options: readonly { id: string; choices: readonly { value: string }[] }[],
+  options: readonly { id: string; choices: readonly { value: string; needsInput?: boolean }[] }[],
+  preferInput = false,
 ): Record<string, string> {
   return Object.fromEntries(
-    options.filter((o) => o.choices.length > 0).map((o) => [o.id, o.choices[0]!.value]),
+    options
+      .filter((o) => o.choices.length > 0)
+      .map((o) => [o.id, (o.choices.find((c) => preferInput && c.needsInput) ?? o.choices[0]!).value]),
   );
 }
 

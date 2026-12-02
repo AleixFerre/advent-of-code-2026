@@ -19,7 +19,18 @@ const hasCode = files.some(({ file }) => file);
   <div class="main">
     <div class="title-row">
       <h1>{day.label}{day.puzzleTitle && <span> · {day.puzzleTitle}</span>}</h1>
-      <div class="options" data-options hidden></div>
+      <div class="toolbar">
+        <div class="options" data-options hidden></div>
+        <button type="button" class="reroll" data-reroll hidden aria-label="Another random input">
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+            <rect x="2" y="2" width="12" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="1.5"></rect>
+            <circle cx="5.5" cy="5.5" r="1.1" fill="currentColor"></circle>
+            <circle cx="8" cy="8" r="1.1" fill="currentColor"></circle>
+            <circle cx="10.5" cy="10.5" r="1.1" fill="currentColor"></circle>
+          </svg>
+          <span class="seed" data-seed></span>
+        </button>
+      </div>
     </div>
 
     <div class="card">
@@ -200,11 +211,59 @@ const hasCode = files.some(({ file }) => file);
     line-height: 1.2;
   }
 
+  .toolbar {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+
   .options {
     display: flex;
     gap: 12px;
     align-items: center;
     flex-wrap: wrap;
+  }
+
+  /* Dice next to the input select: shows the random input's seed, rolls a new one. */
+  .reroll {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 0 10px;
+    font-family: var(--font-mono);
+    font-size: 13px;
+    color: var(--muted);
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    transition: border-color 0.12s, color 0.12s, box-shadow 0.12s;
+  }
+
+  .reroll[hidden] {
+    display: none;
+  }
+
+  .reroll:hover {
+    color: var(--text);
+    border-color: var(--faint);
+  }
+
+  .reroll:focus-visible {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--ink-tint);
+  }
+
+  .reroll svg {
+    color: var(--accent);
+    transition: rotate 0.3s;
+  }
+
+  .reroll:active svg {
+    rotate: 90deg;
   }
 
   /* The option selects are created at runtime, so they need :global. */

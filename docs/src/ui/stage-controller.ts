@@ -8,7 +8,9 @@ import { MAX_SPEED, MIN_SPEED, type Playback, type PlaybackState } from "../appl
 import type { SoundPlayer, StatusReporter } from "../application/ports";
 import type { VisualizationRunner } from "../application/visualization-runner";
 import type { Part } from "../domain/day";
-import { availableOptions, defaultOptions, type OfferedOption } from "../domain/visualization";
+import { randomInput } from "../domain/input";
+import { newSeed, parseSeed, type Seed } from "../domain/random";
+import { availableOptions, defaultOptions, usesInput, type OfferedOption } from "../domain/visualization";
 
 export interface StageDeps {
   inputs: InputService;
@@ -424,6 +426,29 @@ function bindSplitter(root: HTMLElement) {
   });
 }
 
+/**
+ * Binds the dice button that swaps the random input for a new one. Returns
+ * `show(seed)`: shows the button with `seed` and mirrors it in the URL's
+ * `?seed=`, or hides both when the run doesn't use the random input.
+ */
+function bindReroll(root: HTMLElement, reroll: () => void): (seed: Seed | undefined) => void {
+  const button = root.querySelector<HTMLButtonElement>("[data-reroll]")!;
+  const seedEl = root.querySelector<HTMLElement>("[data-seed]")!;
+  button.addEventListener("click", reroll);
+
+  return (seed) => {
+    button.hidden = seed === undefined;
+    if (seed !== undefined) {
+      seedEl.textContent = seed;
+      button.title = `Seed ${seed}. Click for another random input`;
+    }
+    const url = new URL(location.href);
+    if (seed === undefined) url.searchParams.delete("seed");
+    else url.searchParams.set("seed", seed);
+    if (url.href !== location.href) history.replaceState(history.state, "", url);
+  };
+}
+
 export async function mountStage(root: HTMLElement, { inputs, createStageServices }: StageDeps) {
   bindSplitter(root);
   const day = Number(root.dataset.day);
@@ -437,11 +462,29 @@ export async function mountStage(root: HTMLElement, { inputs, createStageService
     if (statusEl.textContent !== text) statusEl.textContent = text;
   });
   let part: Part = 1;
-  const input = await inputs.load(day);
-  const offered = availableOptions(runner.options, input);
-  const options = defaultOptions(offered);
 
-  const run = () => runner.run({ input: input ?? "", part, options });
+  // The random input comes from a seed kept in the URL while it's in use, so
+  // a link replays the same input. A link with a seed opens on that input.
+  const generator = await inputs.generator(day);
+  const urlSeed = parseSeed(new URLSearchParams(location.search).get("seed"));
+  let seed: Seed = urlSeed ?? newSeed(Math.random);
+  let random = generator && randomInput(generator, seed);
+  let offered = availableOptions(runner.options, random);
+  const options = defaultOptions(offered, urlSeed !== undefined);
+
+  const run = () => {
+    showSeed(usesInput(offered, options) ? seed : undefined);
+    return runner.run({ input: random?.text ?? "", part, options });
+  };
+
+  const showSeed = bindReroll(root, () => {
+    if (!generator) return;
+    seed = newSeed(Math.random);
+    random = randomInput(generator, seed);
+    offered = availableOptions(runner.options, random);
+    renderOptions(optionsEl, offered, options, run);
+    run();
+  });
 
   renderOptions(optionsEl, offered, options, run);
   bindTransport(root, playback);

@@ -3,6 +3,7 @@
  * `src/infrastructure/` and wired in `src/container.ts`.
  */
 import type { DayAssets, DayMeta, Part } from "../domain/day";
+import type { InputGenerator } from "../domain/input";
 import type { SoundName, SoundOptions } from "../domain/sound";
 import type { DayVisualization } from "../domain/visualization";
 
@@ -13,12 +14,12 @@ export interface DayRecord {
   assets: DayAssets;
 }
 
-/** Where days, their visualizations and their inputs come from. */
+/** Where days, their visualizations and their input generators come from. */
 export interface DayRepository {
   list(): DayRecord[];
   loadVisualization(day: number): Promise<DayVisualization | undefined>;
-  /** The day's full puzzle input, when this build has it. */
-  loadInput(day: number): Promise<string | undefined>;
+  /** The day's random input generator, when it has one. */
+  loadGenerator(day: number): Promise<InputGenerator | undefined>;
 }
 
 /** A part's solution source file, shown next to the canvas. */

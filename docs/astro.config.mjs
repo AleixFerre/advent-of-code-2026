@@ -9,7 +9,7 @@ export default defineConfig({
   trailingSlash: "always",
   vite: {
     server: {
-      // Allow the dev server to read the solutions' inputs from the repo root.
+      // Allow the dev server to read the solutions' code (../day-N/dayN.ts) from the repo root.
       fs: { allow: [".."] },
     },
   },
