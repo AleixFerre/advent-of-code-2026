@@ -2,6 +2,7 @@
  * What the use cases need from the outside world. Implemented in
  * `src/infrastructure/` and wired in `src/container.ts`.
  */
+import type { Author } from "../domain/author";
 import type { DayAssets, DayMeta, Part } from "../domain/day";
 import type { InputGenerator } from "../domain/input";
 import type { SoundName, SoundOptions } from "../domain/sound";
@@ -28,6 +29,8 @@ export interface SolutionFile {
   name: string;
   /** Alternative solutions only: the name after the part, e.g. "alt" for "day2-2-alt.ts". */
   variant?: string;
+  /** Who wrote it: whoever its credits line names, else the repo owner. */
+  author: Author;
   source: string;
 }
 

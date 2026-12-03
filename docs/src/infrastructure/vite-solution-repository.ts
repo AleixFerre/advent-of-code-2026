@@ -6,9 +6,12 @@
  *   ../day-N/dayN-2-alt.ts   -> part 2, alternative "alt" (any name works,
  *                               and part 1 can have them too: dayN-fast.ts)
  *
+ * Each file's author comes from its credits line (see `authorOf`).
+ *
  * Loaders are lazy, so pages that never ask for the code don't pull it in.
  */
 import type { SolutionFile, SolutionRepository } from "../application/ports";
+import { authorOf } from "../domain/author";
 import type { Part } from "../domain/day";
 
 const loaders = import.meta.glob<string>("../../../day-*/day*.ts", { query: "?raw", import: "default" });
@@ -36,7 +39,7 @@ for (const entries of byKey.values()) {
 
 async function read(entry: Entry): Promise<SolutionFile> {
   const source = (await entry.load()).replace(/\r\n/g, "\n");
-  return { name: entry.name, ...(entry.variant ? { variant: entry.variant } : {}), source };
+  return { name: entry.name, ...(entry.variant ? { variant: entry.variant } : {}), author: authorOf(source), source };
 }
 
 export const viteSolutionRepository: SolutionRepository = {

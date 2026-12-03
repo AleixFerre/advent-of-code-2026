@@ -1,6 +1,7 @@
 ---
 import { Code } from "astro:components";
 import { solutions } from "../../container";
+import { avatarUrl } from "../../domain/author";
 import { PARTS, type Day } from "../../domain/day";
 
 interface Props {
@@ -9,7 +10,7 @@ interface Props {
 
 const { day } = Astro.props;
 
-// Each part's main solution first, then its alternatives (dayN-2-alt.ts), shown as tabs.
+// Each part's main solution first, then its alternatives (dayN-2-alt.ts), shown as their authors' avatars.
 const parts = await Promise.all(
   PARTS.map(async (part) => ({ part, files: await solutions.loadAll(day.number, part) })),
 );
@@ -128,11 +129,26 @@ const hasCode = parts.some(({ files }) => files.length > 0);
     <div class="code-head">
       {
         parts.map(({ part, files }) =>
-          files.length > 1 ? (
-            <div class="variants" role="group" aria-label={`Part ${part} solution`} data-code-name={part} hidden={part !== 1}>
+          files.length > 0 ? (
+            <div class="authors" role="group" aria-label={`Part ${part} solutions`} data-code-name={part} hidden={part !== 1}>
               {files.map((file, i) => (
-                <button type="button" data-variant={file.variant ?? ""} aria-pressed={i === 0 ? "true" : "false"}>
-                  {file.name}
+                <button
+                  type="button"
+                  class="author"
+                  data-variant={file.variant ?? ""}
+                  aria-pressed={i === 0 ? "true" : "false"}
+                  aria-label={`${file.author.name}${file.author.login ? ` (@${file.author.login})` : ""}'s solution`}
+                >
+                  <span class="avatar" aria-hidden="true">
+                    {file.author.name.charAt(0)}
+                    {avatarUrl(file.author) && (
+                      <img src={avatarUrl(file.author)} alt="" width="28" height="28" loading="lazy" onerror="this.remove()" />
+                    )}
+                  </span>
+                  <span class="tip" role="tooltip">
+                    <strong>{file.author.name}</strong>
+                    {file.author.login && <span>@{file.author.login}</span>}
+                  </span>
                 </button>
               ))}
             </div>
@@ -894,34 +910,99 @@ const hasCode = parts.some(({ files }) => files.length > 0);
     font-weight: 500;
   }
 
-  /* A part with alternative solutions: one tab per file. */
-  .variants {
+  /* A part's solutions: one avatar per author, the picked one ringed. */
+  .authors {
     display: flex;
     flex-wrap: wrap;
-    gap: 2px;
+    gap: 6px;
     min-width: 0;
-    margin-left: -8px;
   }
 
-  .variants button {
-    min-height: 32px;
-    padding: 0 8px;
+  .author {
+    position: relative;
+    padding: 0;
     border: none;
-    border-radius: var(--radius-sm);
+    border-radius: 50%;
     background: none;
+    cursor: pointer;
+  }
+
+  .avatar {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    overflow: hidden;
+    border: 2px solid transparent;
+    border-radius: 50%;
+    /* Initial shown until the picture loads, or when there is none. */
+    background: var(--surface-alt);
     color: var(--muted);
-    font-family: var(--font-mono);
+    font-family: var(--font-display);
     font-size: 13px;
+    font-weight: 600;
+    opacity: 0.6;
+    transition:
+      opacity 0.12s,
+      border-color 0.12s;
   }
 
-  .variants button:hover {
-    color: var(--text);
+  .avatar img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
   }
 
-  .variants button[aria-pressed="true"] {
-    background: var(--ink-tint);
-    color: var(--accent);
-    font-weight: 500;
+  .author:hover .avatar,
+  .author:focus-visible .avatar {
+    opacity: 1;
+    border-color: var(--border-strong);
+  }
+
+  .author:focus-visible {
+    outline: none;
+  }
+
+  .author[aria-pressed="true"] .avatar {
+    opacity: 1;
+    border-color: var(--accent);
+  }
+
+  .tip {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 50%;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 6px 10px;
+    border-radius: var(--radius-sm);
+    background: var(--text);
+    color: var(--surface);
+    font-size: 12px;
+    line-height: 1.35;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    transform: translate(-50%, -2px);
+    transition:
+      opacity 0.12s,
+      transform 0.12s;
+  }
+
+  .tip span {
+    font-family: var(--font-mono);
+    opacity: 0.7;
+  }
+
+  .author:hover .tip,
+  .author:focus-visible .tip {
+    opacity: 1;
+    transform: translate(-50%, 0);
   }
 
   .parts {

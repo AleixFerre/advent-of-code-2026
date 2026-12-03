@@ -1,5 +1,5 @@
 export async function day3_2_alt2() {
-  // Credits to Joel (ported from Java). His version counts every square four
+  // Credits to Joel @Apolok99 (ported from Java). His version counts every square four
   // times, once from each side, and divides by 4; this one counts it once.
   const path = 'day-3/input.txt';
   const grid = (await Bun.file(path).text()).split('\n');

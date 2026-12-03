@@ -594,7 +594,7 @@ export async function mountStage(root: HTMLElement, { inputs, createStageService
   bindVolume(root, sound);
   bindCode(root, playback, () => ({ part, variant: variants[part] }));
 
-  /** Shows the current part's file name (or tabs) and only the code of the file picked in it. */
+  /** Shows the current part's authors and only the code of the solution picked in it. */
   const showCode = () => {
     for (const el of root.querySelectorAll<HTMLElement>("[data-code-name]")) {
       el.hidden = el.dataset.codeName !== String(part);
@@ -613,7 +613,7 @@ export async function mountStage(root: HTMLElement, { inputs, createStageService
     });
   }
 
-  // Alternative solutions: a tab per file, and the visualization follows the one picked.
+  // A part's solutions: an avatar per author, and the visualization follows the one picked.
   for (const group of root.querySelectorAll<HTMLElement>("[data-code-name]")) {
     const tabs = [...group.querySelectorAll<HTMLButtonElement>("[data-variant]")];
     for (const tab of tabs) {
