@@ -5,6 +5,11 @@
  * squares whose other three corners are `#` too are counted.
  * Mirrors `day-3/day3.ts` and `day-3/day3-2.ts`.
  *
+ * Part 1's alternatives sweep the same way: Arnau's (`day3-alt.ts`) with other
+ * names (`n` for `size`, `res` for `total`), Joel's (`day3-alt2.ts`) checking
+ * the right corner before the one below, and trying every `#` as the corner,
+ * those on the last row or column too (they just have no size to try).
+ *
  * Part 2's alternative (`day3-2-alt.ts`) walks the same squares with `n` as
  * `size` and `m` as `rotation`, but only tilts one way: `m` goes from 0 up
  * (past `n` if the grid allows) instead of from `-size` to `size - 1`. Every
@@ -76,6 +81,8 @@ export interface Candidate {
 
 export interface Day3Model {
   part: Part;
+  /** The solution file replayed: "" for the main one, otherwise its variant ("alt", "alt2"). */
+  variant: string;
   /** Part 2's alternative, `day3-2-alt.ts`: `rotation` (its `m`) only goes from 0 up. */
   alt: boolean;
   /** Part 2's second alternative, `day3-2-alt2.ts`: pairs of `#` (A, B) as a side. */
@@ -162,11 +169,20 @@ export const CHECK_ORDER: Record<Part, readonly [number, number, number]> = {
 /** The alternative checks `trees[i + n][j - m]`, `trees[i + m][j + n]`, then the opposite corner. */
 export const ALT_CHECK_ORDER: readonly [number, number, number] = [3, 1, 2];
 
+/** Part 1's second alternative checks `grid[r][c + k]`, `grid[r + k][c]`, then the opposite corner. */
+export const ALT2_CHECK_ORDER: readonly [number, number, number] = [1, 3, 2];
+
 /** The second alternative knows `B` is a `#`: it checks `C`, then `D`. */
 export const PAIRS_CHECK_ORDER: readonly [number, number] = [2, 3];
 
 export const checkOrder = (model: Day3Model): readonly number[] =>
-  model.pairs ? PAIRS_CHECK_ORDER : model.alt ? ALT_CHECK_ORDER : CHECK_ORDER[model.part];
+  model.pairs
+    ? PAIRS_CHECK_ORDER
+    : model.alt
+      ? ALT_CHECK_ORDER
+      : model.part === 1 && model.variant === "alt2"
+        ? ALT2_CHECK_ORDER
+        : CHECK_ORDER[model.part];
 
 /** `A`, `B` and the two corners `AB` turned by 90° leads to: `C = B + (-dc, dr)`, `D = A + (-dc, dr)`. */
 export function pairCorners(a: Cell, b: Cell): [Cell, Cell, Cell, Cell] {
@@ -241,6 +257,7 @@ function solvePairs(grid: Grid): Day3Model {
 
   return {
     part: 2,
+    variant: "alt2",
     alt: false,
     pairs: true,
     grid,
@@ -252,17 +269,22 @@ function solvePairs(grid: Grid): Day3Model {
   };
 }
 
-/** `variant` picks an alternative solution of the part: "alt" is `day3-2-alt.ts`, "alt2" `day3-2-alt2.ts`. */
-export function solve(grid: Grid, part: Part, variant?: string): Day3Model {
+/**
+ * `variant` picks an alternative solution of the part: "alt" is `day3-alt.ts`
+ * or `day3-2-alt.ts`, "alt2" `day3-alt2.ts` or `day3-2-alt2.ts`.
+ */
+export function solve(grid: Grid, part: Part, variant = ""): Day3Model {
   if (part === 2 && variant === "alt2") return solvePairs(grid);
   const alt = part === 2 && variant === "alt";
+  // Joel's part 1 loops over every cell, last row and column included.
+  const everyPoint = part === 1 && variant === "alt2";
   const bases: Base[] = [];
   const squares: Square[] = [];
 
   // `i < table.length - 1`, `j < table[i].length - 1`: the last row and column
-  // are never the base corner.
+  // are never the base corner (Joel's part 1 does try them: no size fits).
   for (const point of grid.points) {
-    if (point.row >= grid.rows - 1 || point.col >= grid.cols - 1) continue;
+    if (!everyPoint && (point.row >= grid.rows - 1 || point.col >= grid.cols - 1)) continue;
     const base: Base = { ...point, candidates: 0, firstSquare: squares.length, squareCount: 0 };
     const index = bases.push(base) - 1;
 
@@ -279,5 +301,5 @@ export function solve(grid: Grid, part: Part, variant?: string): Day3Model {
     }
   }
 
-  return { part, alt, pairs: false, grid, bases, squares, total: squares.length };
+  return { part, variant, alt, pairs: false, grid, bases, squares, total: squares.length };
 }

@@ -21,6 +21,12 @@
  * Candidates with a corner off the grid fail on `undefined` straight away, so
  * they take no time (see `model.ts`).
  *
+ * Part 1's alternatives are the same sweep: Arnau's (`day3-alt.ts`) and Joel's
+ * (`day3-alt2.ts`) only change the names, and the code panel follows each
+ * corner check on its own line. Joel's checks the right corner before the one
+ * below and also visits the `#` on the last row and column, which have no
+ * size to try.
+ *
  * Part 2's alternative (`day3-2-alt.ts`) is the same sweep with its own loops:
  * `n` for the size and `m` for the tilt, which only turns one way (from 0 up,
  * past `n` when the grid allows), so the fan only opens downwards and squares
@@ -473,9 +479,7 @@ function drawLabel(scene: Scene, text: string, x: number, y: number, align: "lef
  */
 function drawRanges(scene: Scene, base: Cell, size: number, rotation: number) {
   const { ctx, theme, model, detail } = scene;
-  // The alternative calls them `n` and `m`.
-  const sizeName = model.alt ? "n" : "size";
-  const rotationName = model.alt ? "m" : "rotation";
+  const { size: sizeName, rotation: rotationName } = namesOf(model);
   const px = cx(scene, base);
   const py = cy(scene, base);
 
@@ -803,7 +807,8 @@ function drawBase(scene: Scene, base: Cell) {
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
   ctx.stroke();
-  const label = model.pairs ? `A (${base.row}, ${base.col})` : `i ${base.row} · j ${base.col}`;
+  const names = namesOf(model);
+  const label = model.pairs ? `A (${base.row}, ${base.col})` : `${names.row} ${base.row} · ${names.col} ${base.col}`;
   drawLabel(scene, label, x - r - 4, y - r - 4, "right", theme.accent);
 }
 
@@ -829,7 +834,7 @@ interface Rect {
 function totalBox(scene: Scene): Rect {
   const { ctx, theme, model, width, height } = scene;
   ctx.font = `700 22px ${theme.font}`;
-  const text = `${model.pairs ? "count" : "total"} = ${fmt(model.total)}`;
+  const text = `${namesOf(model).total} = ${fmt(model.total)}`;
   const w = ctx.measureText(text).width + 56;
   return { x: (width - w) / 2, y: height - PAD - BOX_H + 4, w, h: BOX_H };
 }
@@ -883,7 +888,7 @@ function drawTotalBox(scene: Scene, t: number, arrived: number) {
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   // Named after the solution's variable: the second alternative's is `count`.
-  ctx.fillText(`${model.pairs ? "count" : "total"} = ${fmt(arrived)}`, cx, cy + 1);
+  ctx.fillText(`${namesOf(model).total} = ${fmt(arrived)}`, cx, cy + 1);
   ctx.restore();
 }
 
@@ -992,8 +997,9 @@ function chapters(schedule: Schedule): Chapter[] {
  */
 function trace(scene: Scene, t: number): Trace {
   const { model, schedule, detail } = scene;
-  if (model.alt) return altTrace(scene, t);
   if (model.pairs) return pairsTrace(scene, t);
+  const inline = INLINE_CODE[`${model.part}:${model.variant}`];
+  if (inline) return inlineTrace(scene, t, inline);
   const found = lastAtOrBefore(schedule.foundAt, t) + 1;
   if (t >= schedule.scanEnd) return { line: "console.log(total)", vars: { total: found } };
 
@@ -1012,34 +1018,93 @@ function trace(scene: Scene, t: number): Trace {
   return { line: model.part === 1 ? "if (makesSquare(table, i, j, size))" : "if (makesSquare(table, i, j, size, rotation))", vars };
 }
 
-/** The alternative's corner checks, one line each, in its `&&` order. */
-const ALT_CHECK_LINES = ["trees[i + n][j - m]", "trees[i + m][j + n]", "trees[i + n + m][j + n - m]"] as const;
+/**
+ * A solution whose corner checks sit on a line each (its `&&` split over
+ * lines): the text of the lines the trace points at.
+ */
+interface InlineCode {
+  start: string;
+  /** The `#` test on the base corner. */
+  point: string;
+  found: string;
+  end: string;
+  /** The corner checks, in the file's `&&` order (the model's `checkOrder`). */
+  checks: readonly [string, string, string];
+}
+
+/** By `part:variant`. */
+export const INLINE_CODE: Record<string, InlineCode> = {
+  // Arnau's `day3-alt.ts`.
+  "1:alt": {
+    start: "var res = 0",
+    point: "if (trees[i][j] == '#')",
+    found: "res++",
+    end: "console.log(res)",
+    checks: ["trees[i + n][j] ==", "trees[i][j + n] ==", "trees[i + n][j + n] =="],
+  },
+  // Joel's `day3-alt2.ts`.
+  "1:alt2": {
+    start: "let count = 0",
+    point: "if (grid[r][c] === '#')",
+    found: "count++",
+    end: "return count",
+    checks: ["grid[r][c + k] ===", "grid[r + k][c] ===", "grid[r + k][c + k] ==="],
+  },
+  // Arnau's `day3-2-alt.ts`.
+  "2:alt": {
+    start: "var res = 0",
+    point: "if (trees[i][j] == '#')",
+    found: "res++",
+    end: "console.log(res)",
+    checks: ["trees[i + n][j - m]", "trees[i + m][j + n]", "trees[i + n + m][j + n - m]"],
+  },
+};
+
+/** What a solution calls the base corner's row and column, the size, the tilt and the counter. */
+interface Names {
+  row: string;
+  col: string;
+  size: string;
+  rotation: string;
+  total: string;
+}
+
+function namesOf(model: Day3Model): Names {
+  // Arnau's, both parts.
+  if (model.variant === "alt") return { row: "i", col: "j", size: "n", rotation: "m", total: "res" };
+  // Joel's: part 1 has no tilt, part 2 (pairs) only uses `count`.
+  if (model.variant === "alt2") return { row: "r", col: "c", size: "k", rotation: "rotation", total: "count" };
+  return { row: "i", col: "j", size: "size", rotation: "rotation", total: "total" };
+}
 
 /**
- * `day-3/day3-2-alt.ts`: on the sample the line of the corner being checked,
- * in a sweep the first check; `res++` right after a square is found.
+ * The solutions in `INLINE_CODE`: on the sample the line of the corner being
+ * checked, in a sweep the first check; the counter's `++` right after a
+ * square is found.
  */
-function altTrace(scene: Scene, t: number): Trace {
+function inlineTrace(scene: Scene, t: number, code: InlineCode): Trace {
   const { model, schedule, detail } = scene;
+  const names = namesOf(model);
   const found = lastAtOrBefore(schedule.foundAt, t) + 1;
-  if (t >= schedule.scanEnd) return { line: "console.log(res)", vars: { res: found } };
+  if (t >= schedule.scanEnd) return { line: code.end, vars: { [names.total]: found } };
 
   const scan = scanAt(model, schedule, t);
-  if (scan.k < 0) return { line: "var res = 0", vars: { res: 0 } };
+  if (scan.k < 0) return { line: code.start, vars: { [names.total]: 0 } };
   const base = model.bases[scan.k]!;
-  const at = { i: base.row, j: base.col };
-  if (scan.candidate === undefined) return { line: "if (trees[i][j] == '#')", vars: { ...at, res: found } };
+  const at = { [names.row]: base.row, [names.col]: base.col };
+  if (scan.candidate === undefined) return { line: code.point, vars: { ...at, [names.total]: found } };
 
-  const { size: n, rotation: m } = candidateAt(model, base, scan.candidate)!;
-  const vars = { ...at, n, m, res: found };
+  const { size, rotation } = candidateAt(model, base, scan.candidate)!;
+  const tilt = model.part === 2 ? { [names.rotation]: rotation } : {};
+  const vars = { ...at, [names.size]: size, ...tilt, [names.total]: found };
   const last = found > 0 ? model.squares[found - 1]! : undefined;
   const justFound = last?.base === scan.k && (detail ? last.candidate === scan.candidate : t - schedule.foundAt[found - 1]! < 0.1);
-  if (justFound) return { line: "res++", vars };
-  if (!detail) return { line: ALT_CHECK_LINES[0], vars };
+  if (justFound) return { line: code.found, vars };
+  if (!detail) return { line: code.checks[0], vars };
   // The last check done so far (the first one before any is done).
-  const states = checkStates(scene, cornersOf(base, n, m), scan.local);
+  const states = checkStates(scene, cornersOf(base, size, rotation), scan.local);
   const done = states.filter((s) => s === "hit" || s === "miss").length;
-  return { line: ALT_CHECK_LINES[Math.max(0, done - 1)]!, vars };
+  return { line: code.checks[Math.max(0, done - 1)]!, vars };
 }
 
 /**

@@ -709,39 +709,119 @@ function bucketsAfter(model: Day1Model, count: number): number {
 }
 
 /**
- * Which line of `day-1/day1.ts` (or `day1-2.ts`) is running at `t`, matched by
- * its text. While counting, the loop is on the number that just took off.
+ * How a solution file names its steps: the text of the line running each one
+ * (matched with `includes`) and the variables it shows. Every version counts,
+ * sorts and multiplies the same way, so they share the animation and only the
+ * code trace differs.
  */
-function trace(model: Day1Model, schedule: Schedule, t: number): Trace {
+interface CodeLines {
+  /** Before the first number is counted. */
+  start: string;
+  /** Counting a number seen for the first time. */
+  first: string;
+  /** Counting a number seen before. */
+  again: string;
+  sort: string;
+  pick: string;
+  multiply: string;
+  print: string;
+  /** The number being counted, its count so far and the map, as the code names them. */
+  num: string;
+  current: string;
+  size: string;
+  /** The three picked entries and the answer. */
+  picked: string;
+  answer: string;
+}
+
+/**
+ * The lines of `day1.ts` / `day1-2.ts`, or of an alternative: "alt" is
+ * Arnau's `day1-alt.ts`, "alt2" Joel's `day1-alt2.ts` (and their `-2` twins).
+ */
+export function codeLines(part: Part, variant?: string): CodeLines {
+  if (variant === "alt") {
+    return {
+      start: "var arr = file.split",
+      first: "else resArr.set(b, 1)",
+      again: "resArr.set(b, resArr.get(b)! + 1)",
+      sort: ".sort((a, b)",
+      pick: "var res =",
+      multiply: "var res =",
+      print: "console.log(res)",
+      num: "b",
+      current: "resArr.get(b)",
+      size: "resArr.size",
+      picked: "resArrSorted (first 3)",
+      answer: "res",
+    };
+  }
+  if (variant === "alt2") {
+    const picked = part === 1 ? "topThree" : "leastThree";
+    return {
+      start: "const lines",
+      first: "map.set(line",
+      again: "map.set(line",
+      sort: "toSorted",
+      pick: "slice(0, 3)",
+      multiply: "const answer",
+      print: "console.log(answer)",
+      num: "line",
+      current: "map.get(line)",
+      size: "map.size",
+      picked,
+      answer: "answer",
+    };
+  }
+  return {
+    start: "const allList",
+    first: "frequencies.set(num, 1)",
+    again: "frequencies.set(num, current + 1)",
+    sort: "toSorted",
+    pick: "slice(0, 3)",
+    multiply: "const mult",
+    print: "console.log(mult)",
+    num: "num",
+    current: "current",
+    size: "frequencies.size",
+    picked: "arrayEntries",
+    answer: "mult",
+  };
+}
+
+/**
+ * Which line of the solution file is running at `t`. While counting, the
+ * loop is on the number that just took off.
+ */
+function trace(model: Day1Model, schedule: Schedule, code: CodeLines, t: number): Trace {
   const values = (buckets: number[]) => `[${buckets.map((b) => model.buckets[b]!.value).join(", ")}]`;
   const n = model.numbers.length;
 
   if (t < schedule.sortStart) {
     const spawned = clamp(Math.floor((t - schedule.accStart) / schedule.spawn) + 1, 0, n);
-    if (spawned === 0) return { line: "const allList" };
+    if (spawned === 0) return { line: code.start };
     const i = spawned - 1;
     const slot = model.slotOf[i]!;
     return {
-      line: slot === 0 ? "frequencies.set(num, 1)" : "frequencies.set(num, current + 1)",
+      line: slot === 0 ? code.first : code.again,
       vars: {
-        num: model.numbers[i]!,
-        current: slot === 0 ? "undefined" : slot,
-        "frequencies.size": bucketsAfter(model, spawned),
+        [code.num]: model.numbers[i]!,
+        [code.current]: slot === 0 ? "undefined" : slot,
+        [code.size]: bucketsAfter(model, spawned),
       },
     };
   }
   if (t < schedule.pickStart) {
-    return { line: "toSorted", vars: { "frequencies.size": model.buckets.length } };
+    return { line: code.sort, vars: { [code.size]: model.buckets.length } };
   }
   if (t < schedule.mulStart) {
-    return { line: "slice(0, 3)", vars: { arrayEntries: values(model.picked) } };
+    return { line: code.pick, vars: { [code.picked]: values(model.picked) } };
   }
   if (t < schedule.resultEnd) {
-    const vars: Record<string, string | number> = { arrayEntries: values(model.picked) };
-    if (t >= schedule.mulEnd) vars.mult = model.product;
-    return { line: "const mult", vars };
+    const vars: Record<string, string | number> = { [code.picked]: values(model.picked) };
+    if (t >= schedule.mulEnd) vars[code.answer] = model.product;
+    return { line: code.multiply, vars };
   }
-  return { line: "console.log(mult)", vars: { mult: model.product } };
+  return { line: code.print, vars: { [code.answer]: model.product } };
 }
 
 // --- sound -----------------------------------------------------------------------
@@ -835,7 +915,7 @@ export default defineVisualization({
     },
   ],
 
-  run({ canvas, ctx, width, height, input, part, options, play, status, onResize }) {
+  run({ canvas, ctx, width, height, input, part, variant, options, play, status, onResize }) {
     const version: Version = options.version === "full" ? "full" : "small";
     const numbers = parseNumbers(version === "small" ? sample : input);
     if (numbers.length === 0) {
@@ -844,6 +924,7 @@ export default defineVisualization({
     }
 
     const model = solve(numbers, part);
+    const code = codeLines(part, variant);
     const pace = PACES[version];
     const schedule = createSchedule(numbers.length, pace);
     const tapeBox = version === "small" ? { w: 52, h: 30 } : { w: 40, h: 24 };
@@ -875,7 +956,7 @@ export default defineVisualization({
         return Math.min(speedUp, brake(schedule.accEnd - t));
       },
       chapters: chapters(schedule),
-      trace: (t) => trace(model, schedule, t),
+      trace: (t) => trace(model, schedule, code, t),
       cues: soundCues(model, schedule, sized.grid.cols),
     };
     play(timeline);

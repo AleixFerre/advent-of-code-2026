@@ -2063,7 +2063,8 @@ export default defineVisualization({
       return;
     }
 
-    // Only part 2 has an alternative (`day2-2-alt.ts`).
+    // Only part 2's alternative (`day2-2-alt.ts`) is drawn differently: part 1's
+    // (`day2-alt.ts`) turns the same needle, reading each turn from a 6×6 table.
     const model = solve(moves, part, part === 2 ? variant : undefined);
     if (model.groups?.length === 0) {
       status("No red moves: part 2 has nowhere to start");
