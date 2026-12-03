@@ -1,32 +1,59 @@
 import { day1 } from './day-1/day1-1-aleix';
-import { day1_2 } from './day-1/day1-2-aleix';
 import { day1_alt } from './day-1/day1-1-arnau';
-import { day1_2_alt } from './day-1/day1-2-arnau';
 import { day1_alt2 } from './day-1/day1-1-joel';
+import { day1_reference } from './day-1/day1-1-reference';
+import { day1_2 } from './day-1/day1-2-aleix';
+import { day1_2_alt } from './day-1/day1-2-arnau';
 import { day1_2_alt2 } from './day-1/day1-2-joel';
+import { day1_2_reference } from './day-1/day1-2-reference';
 import { day2 } from './day-2/day2-1-aleix';
-import { day2_2 } from './day-2/day2-2-aleix';
-import { day2_2_alt } from './day-2/day2-2-arnau';
 import { day2_alt } from './day-2/day2-1-arnau';
 import { day2_alt2 } from './day-2/day2-1-joel';
+import { day2_reference } from './day-2/day2-1-reference';
+import { day2_2 } from './day-2/day2-2-aleix';
+import { day2_2_alt } from './day-2/day2-2-arnau';
 import { day2_2_alt2 } from './day-2/day2-2-joel';
+import { day2_2_reference } from './day-2/day2-2-reference';
 import { day3 } from './day-3/day3-1-aleix';
 import { day3_alt } from './day-3/day3-1-arnau';
 import { day3_alt2 } from './day-3/day3-1-joel';
+import { day3_reference } from './day-3/day3-1-reference';
 import { day3_2 } from './day-3/day3-2-aleix';
 import { day3_2_alt } from './day-3/day3-2-arnau';
 import { day3_2_alt2 } from './day-3/day3-2-joel';
-import { day1_reference } from './day-1/day1-1-reference';
-import { day1_2_reference } from './day-1/day1-2-reference';
-import { day2_reference } from './day-2/day2-1-reference';
-import { day2_2_reference } from './day-2/day2-2-reference';
-import { day3_reference } from './day-3/day3-1-reference';
 import { day3_2_reference } from './day-3/day3-2-reference';
 
 const daysFunctions: Function[][] = [
-  [day1, day1_2, day1_alt, day1_2_alt, day1_alt2, day1_2_alt2, day1_reference, day1_2_reference],
-  [day2, day2_2, day2_alt, day2_2_alt, day2_alt2, day2_2_alt2, day2_reference, day2_2_reference],
-  [day3, day3_2, day3_2_alt, day3_2_alt2, day3_alt, day3_alt2, day3_reference, day3_2_reference],
+  [
+    day1,
+    day1_2,
+    day1_alt,
+    day1_2_alt,
+    day1_alt2,
+    day1_2_alt2,
+    day1_reference,
+    day1_2_reference,
+  ],
+  [
+    day2,
+    day2_2,
+    day2_alt,
+    day2_2_alt,
+    day2_alt2,
+    day2_2_alt2,
+    day2_reference,
+    day2_2_reference,
+  ],
+  [
+    day3,
+    day3_2,
+    day3_2_alt,
+    day3_2_alt2,
+    day3_alt,
+    day3_alt2,
+    day3_reference,
+    day3_2_reference,
+  ],
 ];
 
 const dayStr = Bun.env.DAY!;

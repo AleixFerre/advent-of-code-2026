@@ -29,6 +29,16 @@ const shownVariant =
 const variantOf = (part: number, variant = "") => (part === shownPart ? variant === shownVariant : variant === "");
 const shownTab = view?.tab === "review" && day.review?.[shownPart] ? "review" : "code";
 
+// Each author's place in a reviewed part, shown as a small trophy on their avatar's corner.
+const places = new Map<string, number>(
+  PARTS.flatMap((part) => {
+    const review = day.review?.[part];
+    return review ? rankPart(review).map(({ author, rank }) => [`${part}:${author.name}`, rank] as const) : [];
+  }),
+);
+const placeOf = (part: number, name: string) => places.get(`${part}:${name}`);
+const ordinal = (rank: number) => `${rank}${rank === 1 ? "st" : rank === 2 ? "nd" : rank === 3 ? "rd" : "th"}`;
+
 // The Review tab: what each part asks, each author's approach (in the code
 // panel's order) and the ranking of their solutions. The reference
 // solution heads the list without a place: the team's places don't count it.
@@ -204,7 +214,7 @@ const reviews = parts.flatMap(({ part, files }) => {
                     data-variant={file.variant ?? ""}
                     data-author={authorSlug(file.author)}
                     aria-pressed={variantOf(part, file.variant) ? "true" : "false"}
-                    aria-label={`${file.author.name}${file.author.login ? ` (@${file.author.login})` : ""}'s solution`}
+                    aria-label={`${file.author.name}${file.author.login ? ` (@${file.author.login})` : ""}'s solution${placeOf(part, file.author.name) ? `, ${ordinal(placeOf(part, file.author.name)!)} place` : ""}`}
                   >
                     <span class="avatar" aria-hidden="true">
                       {file.author.name.charAt(0)}
@@ -212,11 +222,14 @@ const reviews = parts.flatMap(({ part, files }) => {
                         <img src={avatarUrl(file.author)} alt="" width="28" height="28" loading="lazy" onerror="this.remove()" />
                       )}
                     </span>
+                    {placeOf(part, file.author.name) && (
+                      <span class="trophy" aria-hidden="true">
+                        <Place rank={placeOf(part, file.author.name)!} size={14} />
+                      </span>
+                    )}
                     <span class="tip" role="tooltip">
                       <strong>{file.author.name}</strong>
                       {file.author.login && <span>@{file.author.login}</span>}
-                      {file.lang === "java" && <span>in Java</span>}
-                      {file.author.reference && <span>Not ranked</span>}
                     </span>
                   </button>
                 ))}
@@ -1120,6 +1133,24 @@ const reviews = parts.flatMap(({ part, files }) => {
     width: 100%;
     height: 100%;
     object-fit: cover;
+  }
+
+  /* The author's place in the part's review, on the avatar's bottom-right corner. */
+  .trophy {
+    position: absolute;
+    right: -5px;
+    bottom: -4px;
+    display: grid;
+    place-items: center;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 1px;
+    border-radius: 8px;
+    background: var(--surface);
+    box-shadow: 0 0 0 1px var(--border);
+    font-size: 0;
+    line-height: 1;
+    pointer-events: none;
   }
 
   .author:hover .avatar,
