@@ -21,6 +21,12 @@
  * Candidates with a corner off the grid fail on `undefined` straight away, so
  * they take no time (see `model.ts`).
  *
+ * Part 2's alternative (`day3-2-alt.ts`) is the same sweep with its own loops:
+ * `n` for the size and `m` for the tilt, which only turns one way (from 0 up,
+ * past `n` when the grid allows), so the fan only opens downwards and squares
+ * are found from other corners. Its corners are checked in its own order and
+ * the code panel follows its lines.
+ *
  * Everything is drawn from the timeline position alone, so it can be scrubbed.
  * Drawn like a blueprint, as days 1 and 2.
  *
@@ -34,7 +40,7 @@ import { scaleStep, type SoundCue } from "../../domain/sound";
 import { defineVisualization, type Chapter, type Timeline, type Trace } from "../../domain/visualization";
 import {
   candidateAt,
-  CHECK_ORDER,
+  checkOrder,
   cornersOf,
   isPoint,
   maxSize,
@@ -387,6 +393,9 @@ function drawLabel(scene: Scene, text: string, x: number, y: number, align: "lef
  */
 function drawRanges(scene: Scene, base: Cell, size: number, rotation: number) {
   const { ctx, theme, model, detail } = scene;
+  // The alternative calls them `n` and `m`.
+  const sizeName = model.alt ? "n" : "size";
+  const rotationName = model.alt ? "m" : "rotation";
   const px = cx(scene, base);
   const py = cy(scene, base);
 
@@ -402,12 +411,12 @@ function drawRanges(scene: Scene, base: Cell, size: number, rotation: number) {
   ctx.stroke();
   ctx.setLineDash([]);
   ctx.globalAlpha = 1;
-  drawLabel(scene, `max size ${max}`, cx(scene, big[2]), cy(scene, big[2]) + 12, "right", theme.muted);
+  drawLabel(scene, `max ${sizeName} ${max}`, cx(scene, big[2]), cy(scene, big[2]) + 12, "right", theme.muted);
 
   if (model.part === 1) return;
 
   // Rotation range of this size.
-  const [lo, hi] = rotationRange(model.grid, base, size, model.part);
+  const [lo, hi] = rotationRange(model.grid, base, size, model.part, model.alt);
   const top = cornersOf(base, size, lo)[1];
   const bottom = cornersOf(base, size, hi)[1];
   const tx = cx(scene, top);
@@ -459,8 +468,8 @@ function drawRanges(scene: Scene, base: Cell, size: number, rotation: number) {
   ctx.arc(tx, cy0, detail ? 4 : 2.5, 0, Math.PI * 2);
   ctx.fill();
 
-  drawLabel(scene, `rotation ${lo}`, tx + tick + 4, ty0, "left", theme.accent);
-  if (hi !== lo) drawLabel(scene, `rotation ${hi}`, tx + tick + 4, ty1, "left", theme.accent);
+  drawLabel(scene, `${rotationName} ${lo}`, tx + tick + 4, ty0, "left", theme.accent);
+  if (hi !== lo) drawLabel(scene, `${rotationName} ${hi}`, tx + tick + 4, ty1, "left", theme.accent);
 }
 
 /**
@@ -543,10 +552,10 @@ type CheckState = "pending" | "hit" | "miss" | "skipped";
 
 /** What each of `makesSquare`'s three checks shows `local` of the way into a candidate. */
 function checkStates(scene: Scene, corners: readonly Cell[], local: number): CheckState[] {
-  const { grid, part } = scene.model;
+  const { grid } = scene.model;
   const states: CheckState[] = [];
   let missed = false;
-  CHECK_ORDER[part].forEach((corner, j) => {
+  checkOrder(scene.model).forEach((corner, j) => {
     if (missed) return states.push("skipped");
     if (local < CHECK_AT[j]!) return states.push("pending");
     const c = corners[corner]!;
@@ -574,7 +583,7 @@ function drawProbe(scene: Scene, base: Cell, size: number, rotation: number, loc
 
   if (detail) {
     const states = checkStates(scene, corners, local);
-    CHECK_ORDER[model.part].forEach((corner, j) => {
+    checkOrder(model).forEach((corner, j) => {
       const c = corners[corner]!;
       const x = cx(scene, c);
       const y = cy(scene, c);
@@ -797,6 +806,7 @@ function chapters(schedule: Schedule): Chapter[] {
  */
 function trace(scene: Scene, t: number): Trace {
   const { model, schedule, detail } = scene;
+  if (model.alt) return altTrace(scene, t);
   const found = lastAtOrBefore(schedule.foundAt, t) + 1;
   if (t >= schedule.scanEnd) return { line: "console.log(total)", vars: { total: found } };
 
@@ -813,6 +823,36 @@ function trace(scene: Scene, t: number): Trace {
   const justFound = last?.base === scan.k && (detail ? last.candidate === scan.candidate : t - schedule.foundAt[found - 1]! < 0.1);
   if (justFound) return { line: "total++", vars };
   return { line: model.part === 1 ? "if (makesSquare(table, i, j, size))" : "if (makesSquare(table, i, j, size, rotation))", vars };
+}
+
+/** The alternative's corner checks, one line each, in its `&&` order. */
+const ALT_CHECK_LINES = ["trees[i + n][j - m]", "trees[i + m][j + n]", "trees[i + n + m][j + n - m]"] as const;
+
+/**
+ * `day-3/day3-2-alt.ts`: on the sample the line of the corner being checked,
+ * in a sweep the first check; `res++` right after a square is found.
+ */
+function altTrace(scene: Scene, t: number): Trace {
+  const { model, schedule, detail } = scene;
+  const found = lastAtOrBefore(schedule.foundAt, t) + 1;
+  if (t >= schedule.scanEnd) return { line: "console.log(res)", vars: { res: found } };
+
+  const scan = scanAt(model, schedule, t);
+  if (scan.k < 0) return { line: "var res = 0", vars: { res: 0 } };
+  const base = model.bases[scan.k]!;
+  const at = { i: base.row, j: base.col };
+  if (scan.candidate === undefined) return { line: "if (trees[i][j] == '#')", vars: { ...at, res: found } };
+
+  const { size: n, rotation: m } = candidateAt(model, base, scan.candidate)!;
+  const vars = { ...at, n, m, res: found };
+  const last = found > 0 ? model.squares[found - 1]! : undefined;
+  const justFound = last?.base === scan.k && (detail ? last.candidate === scan.candidate : t - schedule.foundAt[found - 1]! < 0.1);
+  if (justFound) return { line: "res++", vars };
+  if (!detail) return { line: ALT_CHECK_LINES[0], vars };
+  // The last check done so far (the first one before any is done).
+  const states = checkStates(scene, cornersOf(base, n, m), scan.local);
+  const done = states.filter((s) => s === "hit" || s === "miss").length;
+  return { line: ALT_CHECK_LINES[Math.max(0, done - 1)]!, vars };
 }
 
 // --- sound -----------------------------------------------------------------------
@@ -841,15 +881,17 @@ function soundCues(model: Day3Model, schedule: Schedule, pace: Pace): SoundCue[]
     }
   });
 
-  // The bigger the square, the higher its coin.
+  // The bigger the square, the higher its coin. (The alternative's `n` isn't
+  // the side: a square tilted past 45° has a small `n` and a big `m`.)
   model.squares.forEach((square, s) => {
     const base = model.bases[square.base]!;
+    const side = model.alt ? Math.round(Math.hypot(square.size, square.rotation)) : square.size;
     cues.push({
       at: schedule.foundAt[s]!,
       sound: "coin",
       gain: 0.85,
       pan: pan(base.col),
-      pitch: scaleStep(Math.min(square.size - 1, TOP_DEGREE)),
+      pitch: scaleStep(Math.min(side - 1, TOP_DEGREE)),
     });
   });
 
@@ -887,10 +929,10 @@ export default defineVisualization({
     },
   ],
 
-  run({ canvas, ctx, width, height, input, part, options, play, status, onResize }) {
+  run({ canvas, ctx, width, height, input, part, variant, options, play, status, onResize }) {
     const version: Version = options.version === "full" ? "full" : "small";
     const grid = parseGrid(version === "small" ? sample : input);
-    const model = solve(grid, part);
+    const model = solve(grid, part, variant);
     if (model.bases.length === 0) {
       status("No # to try as a corner");
       return;
