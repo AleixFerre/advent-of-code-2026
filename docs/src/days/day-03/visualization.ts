@@ -21,25 +21,29 @@
  * Candidates with a corner off the grid fail on `undefined` straight away, so
  * they take no time (see `model.ts`).
  *
- * Part 1's alternatives are the same sweep: Arnau's (`day3-alt.ts`) and Joel's
- * (`day3-alt2.ts`) only change the names, and the code panel follows each
+ * Part 1's alternatives are the same sweep: Arnau's (`day3-1-arnau.ts`) and Joel's
+ * (`day3-1-joel.ts`) only change the names, and the code panel follows each
  * corner check on its own line. Joel's checks the right corner before the one
  * below and also visits the `#` on the last row and column, which have no
  * size to try.
  *
- * Part 2's alternative (`day3-2-alt.ts`) is the same sweep with its own loops:
+ * Part 2's alternative (`day3-2-arnau.ts`) is the same sweep with its own loops:
  * `n` for the size and `m` for the tilt, which only turns one way (from 0 up,
  * past `n` when the grid allows), so the fan only opens downwards and squares
  * are found from other corners. Its corners are checked in its own order and
  * the code panel follows its lines.
  *
- * Part 2's second alternative (`day3-2-alt2.ts`) works by pairs instead: every
- * `#` in turn is `A`, and the probe sweeps the `#` below it and not to its
- * right (a shaded zone: `A` is then the square's first corner) as `B` like a
- * radar, a spoke to each. The arrow `AB` turned by 90° leads to `C` and `D`,
- * which are checked (`B` is a `#` already). Every square is found once, from
- * its first corner, and the side it was found from lights up; the box counts
- * up to `count`.
+ * Part 2's second alternative (Joel's `day3-2-joel.java`) works by pairs
+ * instead: every `#` in turn is `A`, and the probe sweeps every other `#` as
+ * `B` like a radar, a spoke to each. The arrow `AB` turned by 90° leads to `C`
+ * and `D`, which are looked up in the set of trees. Every square is found four
+ * times, once from each of its sides, and the side it was found from lights
+ * up; the box counts up to `count` and ends on `count / 4`.
+ *
+ * The reference solutions are pairs too, but each `A` only sweeps the `B`
+ * that find every square once (the tree below it in part 1; in part 2 the
+ * later trees lower down and not to its right, until `D` would leave the
+ * grid), so the box ends on `count` itself.
  *
  * Everything is drawn from the timeline position alone, so it can be scrubbed.
  * Drawn like a blueprint, as days 1 and 2.
@@ -730,26 +734,7 @@ function drawPairGuides(scene: Scene, k: number, candidate: number, corners: rea
   const ax = cx(scene, a);
   const ay = cy(scene, a);
 
-  // It only looks below A and not to its right: dr > 0, dc <= 0.
-  if (a.row + 1 < model.grid.rows) {
-    const top = scene.y0 + (a.row + 1) * cell;
-    const right = scene.x0 + (a.col + 1) * cell;
-    ctx.fillStyle = theme.inkTint;
-    ctx.globalAlpha = 0.7;
-    ctx.fillRect(scene.x0, top, right - scene.x0, scene.y0 + model.grid.rows * cell - top);
-    ctx.globalAlpha = 1;
-    ctx.strokeStyle = theme.inkSoft;
-    ctx.lineWidth = 1;
-    ctx.setLineDash([3, 3]);
-    ctx.beginPath();
-    ctx.moveTo(scene.x0, top);
-    ctx.lineTo(right, top);
-    ctx.lineTo(right, scene.y0 + model.grid.rows * cell);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    // Bottom left, away from A and its arrows.
-    drawLabel(scene, "dr > 0 · dc ≤ 0", scene.x0 + 4, scene.y0 + model.grid.rows * cell - 10, "left", theme.muted);
-  }
+  // Every other tree is a B (`if (i == j) continue;`): no zone to shade.
 
   // Spokes: tried, then still to try.
   for (const done of [true, false]) {
@@ -834,9 +819,18 @@ interface Rect {
 function totalBox(scene: Scene): Rect {
   const { ctx, theme, model, width, height } = scene;
   ctx.font = `700 22px ${theme.font}`;
-  const text = `${namesOf(model).total} = ${fmt(model.total)}`;
-  const w = ctx.measureText(text).width + 56;
+  const w = Math.max(...totalTexts(model).map((text) => ctx.measureText(text).width)) + 56;
   return { x: (width - w) / 2, y: height - PAD - BOX_H + 4, w, h: BOX_H };
+}
+
+/**
+ * What the total box can say. Joel's pairs count every square four times
+ * (`count`), then answer `count / 4`.
+ */
+function totalTexts(model: Day3Model): string[] {
+  const name = namesOf(model).total;
+  if (!model.pairs || model.perSquare === 1) return [`${name} = ${fmt(model.total)}`];
+  return [`${name} = ${fmt(model.squares.length)}`, `${name} / ${model.perSquare} = ${fmt(model.total)}`];
 }
 
 /**
@@ -868,7 +862,7 @@ function drawTotalBox(scene: Scene, t: number, arrived: number) {
   ctx.fill();
 
   // Fill level: how much of the answer has arrived.
-  const level = model.total > 0 ? arrived / model.total : 0;
+  const level = model.squares.length > 0 ? arrived / model.squares.length : 0;
   if (level > 0) {
     ctx.save();
     ctx.clip();
@@ -887,8 +881,10 @@ function drawTotalBox(scene: Scene, t: number, arrived: number) {
   ctx.font = `700 22px ${theme.font}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  // Named after the solution's variable: the second alternative's is `count`.
-  ctx.fillText(`${namesOf(model).total} = ${fmt(arrived)}`, cx, cy + 1);
+  // Named after the solution's variable: the second alternative's is `count`,
+  // which ends divided by 4.
+  const name = namesOf(model).total;
+  ctx.fillText(model.perSquare > 1 && done ? `${name} / ${model.perSquare} = ${fmt(model.total)}` : `${name} = ${fmt(arrived)}`, cx, cy + 1);
   ctx.restore();
 }
 
@@ -977,7 +973,10 @@ function statusAt(model: Day3Model, schedule: Schedule, t: number, scan: ScanSta
   const squares = model.pairs ? `count ${fmt(found)}` : `${fmt(found)} square${found === 1 ? "" : "s"}`;
   const point = `${model.pairs ? "A" : "Point"} ${fmt(Math.max(1, scan.k + 1))} / ${fmt(model.bases.length)}`;
   if (t < schedule.scanEnd) return `${point} · ${squares}`;
-  if (t < schedule.revealEnd) return `Counting ${fmt(arrived)} / ${fmt(model.total)}`;
+  if (t < schedule.revealEnd) return `Counting ${fmt(arrived)} / ${fmt(model.squares.length)}`;
+  if (model.perSquare > 1) {
+    return `Answer: ${fmt(model.squares.length)} / ${model.perSquare} = ${fmt(model.total)} (each square is found ${model.perSquare} times)`;
+  }
   return `Answer: ${fmt(model.total)}`;
 }
 
@@ -991,7 +990,7 @@ function chapters(schedule: Schedule): Chapter[] {
 }
 
 /**
- * Which line of `day-3/day3.ts` (or `day3-2.ts`) is running at `t`, matched by
+ * Which line of `day-3/day3-1-aleix.ts` (or `day3-2-aleix.ts`) is running at `t`, matched by
  * its text: the corner checks while a candidate is on screen, `total++` right
  * after a square is found.
  */
@@ -1034,24 +1033,24 @@ interface InlineCode {
 
 /** By `part:variant`. */
 export const INLINE_CODE: Record<string, InlineCode> = {
-  // Arnau's `day3-alt.ts`.
-  "1:alt": {
+  // Arnau's `day3-1-arnau.ts`.
+  "1:arnau": {
     start: "var res = 0",
     point: "if (trees[i][j] == '#')",
     found: "res++",
     end: "console.log(res)",
     checks: ["trees[i + n][j] ==", "trees[i][j + n] ==", "trees[i + n][j + n] =="],
   },
-  // Joel's `day3-alt2.ts`.
-  "1:alt2": {
-    start: "let count = 0",
-    point: "if (grid[r][c] === '#')",
+  // Joel's `day3-1-joel.java`.
+  "1:joel": {
+    start: "int count = 0",
+    point: "if (grid[r][c] == '#')",
     found: "count++",
     end: "return count",
-    checks: ["grid[r][c + k] ===", "grid[r + k][c] ===", "grid[r + k][c + k] ==="],
+    checks: ["grid[r][c + k] ==", "grid[r + k][c] ==", "grid[r + k][c + k] =="],
   },
-  // Arnau's `day3-2-alt.ts`.
-  "2:alt": {
+  // Arnau's `day3-2-arnau.ts`.
+  "2:arnau": {
     start: "var res = 0",
     point: "if (trees[i][j] == '#')",
     found: "res++",
@@ -1071,9 +1070,11 @@ interface Names {
 
 function namesOf(model: Day3Model): Names {
   // Arnau's, both parts.
-  if (model.variant === "alt") return { row: "i", col: "j", size: "n", rotation: "m", total: "res" };
+  if (model.variant === "arnau") return { row: "i", col: "j", size: "n", rotation: "m", total: "res" };
   // Joel's: part 1 has no tilt, part 2 (pairs) only uses `count`.
-  if (model.variant === "alt2") return { row: "r", col: "c", size: "k", rotation: "rotation", total: "count" };
+  if (model.variant === "joel") return { row: "r", col: "c", size: "k", rotation: "rotation", total: "count" };
+  // The reference: pairs, like Joel's part 2.
+  if (model.variant === "reference") return { row: "row", col: "col", size: "side", rotation: "dr", total: "count" };
   return { row: "i", col: "j", size: "size", rotation: "rotation", total: "total" };
 }
 
@@ -1108,17 +1109,21 @@ function inlineTrace(scene: Scene, t: number, code: InlineCode): Trace {
 }
 
 /**
- * `day-3/day3-2-alt2.ts`: the pair being checked, `count++` right after a
+ * `day-3/day3-2-joel.ts`: the pair being checked, `count++` right after a
  * square is found, the result at the end.
  */
 function pairsTrace(scene: Scene, t: number): Trace {
   const { model, schedule, detail } = scene;
+  const code = PAIRS_CODE[`${model.part}:${model.variant}`]!;
   const found = lastAtOrBefore(schedule.foundAt, t) + 1;
-  if (t >= schedule.scanEnd) return { line: "console.log(count)", vars: { count: found } };
+  if (t >= schedule.scanEnd) {
+    const vars = model.perSquare > 1 ? { count: found, [`count / ${model.perSquare}`]: model.total } : { count: found };
+    return { line: code.end, vars };
+  }
 
   const scan = scanAt(model, schedule, t);
-  if (scan.k < 0) return { line: "let count = 0", vars: { count: 0 } };
-  if (scan.candidate === undefined) return { line: "const [ar, ac] = trees[i]", vars: { i: scan.k, count: found } };
+  if (scan.k < 0) return { line: code.start, vars: { count: 0 } };
+  if (scan.candidate === undefined) return { line: code.point, vars: { i: scan.k, count: found } };
 
   const j = partnerAt(model, scan.k, scan.candidate)!;
   const a = model.bases[scan.k]!;
@@ -1126,9 +1131,48 @@ function pairsTrace(scene: Scene, t: number): Trace {
   const vars = { i: scan.k, j, dr: b.row - a.row, dc: b.col - a.col, count: found };
   const last = found > 0 ? model.squares[found - 1]! : undefined;
   const justFound = last?.base === scan.k && (detail ? last.candidate === scan.candidate : t - schedule.foundAt[found - 1]! < 0.1);
-  if (justFound) return { line: "count++", vars };
-  return { line: "if (has(br - dc, bc + dr) && has(ar - dc, ac + dr))", vars };
+  if (justFound) return { line: code.found, vars };
+  return { line: code.check, vars };
 }
+
+/** The lines of a pairs solution the trace points at. */
+interface PairsCode {
+  start: string;
+  /** Picking `A`. */
+  point: string;
+  /** Looking up `C` and `D`. */
+  check: string;
+  found: string;
+  end: string;
+}
+
+/** By `part:variant`. */
+export const PAIRS_CODE: Record<string, PairsCode> = {
+  // Joel's `day3-2-joel.java`.
+  "2:joel": {
+    start: "int count = 0",
+    point: "Point A = trees.get(i)",
+    check: "if (treeSet.contains(C) && treeSet.contains(D))",
+    found: "count++",
+    end: "return count / 4",
+  },
+  // The reference, `day3-1-reference.ts`.
+  "1:reference": {
+    start: "let count = 0",
+    point: "const a = column[i]",
+    check: "if (forest.isTree(b.row, b.col + side)",
+    found: "count++",
+    end: "console.log(count)",
+  },
+  // The reference, `day3-2-reference.ts`.
+  "2:reference": {
+    start: "let count = 0",
+    point: "const a = trees[i]",
+    check: "if (isTree(b.row - dc, b.col + dr)",
+    found: "count++",
+    end: "console.log(count)",
+  },
+};
 
 // --- sound -----------------------------------------------------------------------
 
@@ -1220,13 +1264,21 @@ export default defineVisualization({
     const { pace, schedule } = fitCount(model, PACES[version][part], detail);
     const autoSpeed = autoSpeedOf(model, schedule, pace);
 
-    // Points come row by row, like the bases: each is reached by the first base at or after it.
+    // When the scan reaches each point. With pairs every point is a base, in
+    // the solution's own order (column by column for the reference's part 1).
+    // Otherwise points come row by row, like the bases: each is reached by
+    // the first base at or after it.
     const visitedBy = new Int32Array(grid.points.length);
-    let k = 0;
-    grid.points.forEach((p, i) => {
-      while (k < model.bases.length && (model.bases[k]!.row < p.row || (model.bases[k]!.row === p.row && model.bases[k]!.col < p.col))) k++;
-      visitedBy[i] = k;
-    });
+    if (model.pairs) {
+      const baseAt = new Map(model.bases.map((base, k) => [base.row * grid.cols + base.col, k]));
+      grid.points.forEach((p, i) => (visitedBy[i] = baseAt.get(p.row * grid.cols + p.col)!));
+    } else {
+      let k = 0;
+      grid.points.forEach((p, i) => {
+        while (k < model.bases.length && (model.bases[k]!.row < p.row || (model.bases[k]!.row === p.row && model.bases[k]!.col < p.col))) k++;
+        visitedBy[i] = k;
+      });
+    }
 
     const scene: Scene = {
       ctx,

@@ -1,5 +1,5 @@
 ---
-import type { CalendarSlot } from "../../domain/calendar";
+import { isUnlocked, type CalendarSlot } from "../../domain/calendar";
 import { dayUrl } from "../routes";
 
 interface Props {
@@ -8,29 +8,86 @@ interface Props {
 }
 
 const { slots, current } = Astro.props;
-const pad = (n: number) => String(n).padStart(2, "0");
+// Unsolved days start from the build's clock; the script below re-checks against the viewer's.
+const builtAt = new Date();
+const STATUS_TEXT = { pending: "out, not solved yet", locked: "locked" } as const;
 ---
 
 <nav class="days" aria-label="Days" data-day-selector>
   {
-    slots.map(({ number, day }) =>
-      day ? (
-        <a href={dayUrl(number)} class="day" aria-current={number === current ? "page" : undefined}>
-          <span class="num">{pad(number)}</span>
-          <span class="title">{day.puzzleTitle ?? day.label}</span>
-          {!day.hasVisualization && <span class="note">no viz</span>}
-        </a>
-      ) : (
-        <span class="day locked" aria-disabled="true">
-          <span class="num">{pad(number)}</span>
-          <span class="title">Locked</span>
+    slots.map(({ number, day }) => {
+      if (day) {
+        return (
+          <a
+            href={dayUrl(number)}
+            class="day"
+            data-state="solved"
+            aria-current={number === current ? "page" : undefined}
+          >
+            <span class="status" aria-hidden="true">
+              <svg class="icon icon-solved" viewBox="0 0 16 16">
+                <circle cx="8" cy="8" r="7" fill="currentColor" />
+                <path d="M4.75 8.25l2.25 2.25 4.25-4.5" class="tick" />
+              </svg>
+            </span>
+            <span class="title">
+              <span class="prefix">Day </span>{number}
+              {day.puzzleTitle && <span class="subtitle">{day.puzzleTitle}</span>}
+            </span>
+            {!day.hasVisualization && <span class="note">no viz</span>}
+            <span class="sr">, solved</span>
+          </a>
+        );
+      }
+      const state = isUnlocked(number, builtAt) ? "pending" : "locked";
+      return (
+        <span class="day" data-state={state} data-day={number} aria-disabled={state === "locked" ? "true" : undefined}>
+          <span class="status" aria-hidden="true">
+            <svg class="icon icon-pending" viewBox="0 0 16 16">
+              <circle cx="8" cy="8" r="6.25" stroke-dasharray="2.6 2.3" />
+            </svg>
+            <svg class="icon icon-locked" viewBox="0 0 16 16">
+              <rect x="3" y="7" width="10" height="7.5" rx="1.75" fill="currentColor" stroke="none" />
+              <path d="M5.25 7V5.25a2.75 2.75 0 0 1 5.5 0V7" />
+            </svg>
+          </span>
+          <span class="title">
+            <span class="prefix">Day </span>{number}
+          </span>
+          <span class="sr" data-sr>, {STATUS_TEXT[state]}</span>
         </span>
-      ),
-    )
+      );
+    })
   }
 </nav>
 
 <script>
+  import { isUnlocked } from "../../domain/calendar";
+  import { onPageLoad } from "../page-lifecycle";
+
+  // Unsolved days: "pending" once the puzzle is out on the viewer's clock, "locked" before.
+  // The list is kept from page to page (see the layout), so it's set up once, and
+  // again only when a page without it (the ranking) has dropped it.
+  onPageLoad(() => {
+    for (const root of document.querySelectorAll<HTMLElement>("[data-day-selector]:not([data-ready])")) {
+      root.dataset.ready = "";
+      const unsolved = [...root.querySelectorAll<HTMLElement>("[data-day]")];
+      const update = () => {
+        const now = new Date();
+        for (const el of unsolved) {
+          const open = isUnlocked(Number(el.dataset.day), now);
+          el.dataset.state = open ? "pending" : "locked";
+          if (open) el.removeAttribute("aria-disabled");
+          else el.setAttribute("aria-disabled", "true");
+          el.querySelector<HTMLElement>("[data-sr]")!.textContent = open ? ", out, not solved yet" : ", locked";
+        }
+      };
+      update();
+      if (!unsolved.length) continue;
+      const timer = setInterval(() => (root.isConnected ? update() : clearInterval(timer)), 1000);
+    }
+  });
+
   // ←/→ jump between solved days (ignored while typing).
   document.addEventListener("keydown", (event) => {
     const target = event.target as HTMLElement;
@@ -62,23 +119,84 @@ const pad = (n: number) => String(n).padStart(2, "0");
     color: var(--text);
   }
 
-  .num {
-    font-family: var(--font-mono);
-    font-size: 12px;
+  /* --- status icon ------------------------------------------------------- */
+
+  .status {
+    display: grid;
+    flex: none;
+    width: 16px;
+    height: 16px;
+  }
+
+  .icon {
+    grid-area: 1 / 1;
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .icon-solved {
+    stroke: none;
+    color: var(--accent);
+  }
+
+  .icon-solved .tick {
+    fill: none;
+    stroke: var(--on-accent);
+    stroke-width: 1.75;
+  }
+
+  .icon-pending {
+    color: var(--accent);
+  }
+
+  .icon-locked {
     color: var(--faint);
   }
 
+  [data-state="pending"] .icon-locked,
+  [data-state="locked"] .icon-pending {
+    display: none;
+  }
+
+  /* --- label ------------------------------------------------------------- */
+
   .title {
     flex: 1;
+    min-width: 0;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .subtitle {
+    margin-left: 6px;
+    color: var(--muted);
+  }
+
+  .subtitle::before {
+    content: "· ";
   }
 
   .note {
     font-size: 11px;
     color: var(--faint);
   }
+
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* --- states ------------------------------------------------------------ */
 
   a.day:hover {
     background: var(--surface-alt);
@@ -89,12 +207,17 @@ const pad = (n: number) => String(n).padStart(2, "0");
     font-weight: 500;
   }
 
-  a.day[aria-current="page"] .num {
+  a.day[aria-current="page"] .title {
     color: var(--accent);
   }
 
-  .locked {
+  [data-state="pending"] {
+    cursor: default;
+  }
+
+  [data-state="locked"] {
     color: var(--faint);
+    opacity: 0.6;
     cursor: not-allowed;
   }
 
@@ -106,19 +229,18 @@ const pad = (n: number) => String(n).padStart(2, "0");
 
     .day {
       flex: none;
+      gap: 6px;
     }
 
-    .day .title,
-    .day .note {
+    .prefix,
+    .subtitle,
+    .note {
       display: none;
     }
 
-    .num {
+    .title {
+      font-family: var(--font-mono);
       font-size: 14px;
-    }
-
-    .locked {
-      opacity: 0.6;
     }
   }
 </style>

@@ -2,10 +2,11 @@
 import "@fontsource-variable/inter";
 import "@fontsource-variable/space-grotesk";
 import "@fontsource-variable/jetbrains-mono";
+import { ClientRouter } from "astro:transitions";
 import { catalog } from "../../container";
 import { YEAR } from "../../domain/calendar";
 import DaySelector from "../components/DaySelector.astro";
-import { url } from "../routes";
+import { rankingUrl, url } from "../routes";
 
 interface Props {
   title?: string;
@@ -16,10 +17,18 @@ interface Props {
   image?: string;
   /** What the preview image shows, for screen readers. */
   imageAlt?: string;
+  /** Header tab of the page: the puzzles (home and days) or the general ranking. */
+  section?: "puzzles" | "ranking";
+  /** The day list on the left. Off for pages that aren't about one day. */
+  sidebar?: boolean;
 }
 
-const { title, description, currentDay, image, imageAlt } = Astro.props;
-const siteTitle = `Advent of Code ${YEAR}`;
+const { title, description, currentDay, image, imageAlt, section = "puzzles", sidebar = true } = Astro.props;
+const tabs = [
+  { id: "puzzles", label: "Puzzles", href: url() },
+  { id: "ranking", label: "Ranking", href: rankingUrl() },
+] as const;
+const siteTitle = `Animated Advent of Code ${YEAR}`;
 const pageTitle = title ? `${title} · ${siteTitle}` : siteTitle;
 const pageDescription =
   description ?? `Animated visualizations of my Advent of Code ${YEAR} solutions, one per day.`;
@@ -29,11 +38,15 @@ const pageDescription =
 const origin = Astro.site ?? Astro.url;
 const canonicalUrl = new URL(Astro.url.pathname, origin).href;
 const ogImage = new URL(image ?? url("og-image.png"), origin).href;
-const ogImageAlt = imageAlt ?? `${siteTitle}: animated visualizations of every puzzle`;
+const ogImageAlt = imageAlt ?? `${siteTitle}: a visualization of every puzzle`;
+
+// Links between pages go through the client router: no reload, so the fonts,
+// the styles, the header and the day list stay on screen instead of flashing,
+// and only what differs is replaced, without an animation.
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang="en" transition:animate="none">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -60,22 +73,168 @@ const ogImageAlt = imageAlt ?? `${siteTitle}: animated visualizations of every p
     <meta name="twitter:title" content={pageTitle} />
     <meta name="twitter:description" content={pageDescription} />
     <meta name="twitter:image" content={ogImage} />
+
+    <ClientRouter fallback="swap" />
   </head>
   <body>
-    <header class="site-header">
-      <a class="brand" href={url()}>{siteTitle}</a>
+    <header class="site-header" transition:persist="site-header">
+      <a class="brand" href={url()} aria-label={siteTitle}>
+        {
+          // One span per letter so each can hop when the pointer reaches it; words
+          // stay unbreakable so the title only wraps between them.
+          siteTitle
+            .split(" ")
+            .map((word) => (
+              <span class="word" aria-hidden="true">
+                {[...word].map((letter) => (
+                  <span class="letter">{letter}</span>
+                ))}
+              </span>
+            ))
+            .flatMap((word, w) => (w === 0 ? [word] : [" ", word]))
+        }
+      </a>
+      <nav class="tabs" aria-label="Sections">
+        {
+          tabs.map((tab) => (
+            <a href={tab.href} aria-current={tab.id === section ? "page" : undefined}>
+              {tab.label}
+            </a>
+          ))
+        }
+      </nav>
     </header>
-    <div class="shell">
-      <aside class="sidebar">
-        <span class="eyebrow">December {YEAR}</span>
-        <DaySelector slots={catalog.calendar()} current={currentDay} />
-      </aside>
+    <div class:list={["shell", { "no-sidebar": !sidebar }]}>
+      {
+        sidebar && (
+          <aside class="sidebar" transition:persist="day-list">
+            <DaySelector slots={catalog.calendar()} current={currentDay} />
+          </aside>
+        )
+      }
       <main>
         <slot />
       </main>
     </div>
   </body>
 </html>
+
+<script>
+  // The header and the day list are kept from page to page (`transition:persist`),
+  // so they don't flash or lose their scroll. Only the link marked as the current
+  // page changes: take it from the incoming page.
+  document.addEventListener("astro:before-swap", (event) => {
+    for (const kept of document.querySelectorAll<HTMLElement>("[data-astro-transition-persist]")) {
+      const name = kept.dataset.astroTransitionPersist!;
+      const incoming = event.newDocument.querySelector(`[data-astro-transition-persist="${CSS.escape(name)}"]`);
+      if (!incoming) continue;
+      const current = new Set(
+        [...incoming.querySelectorAll<HTMLAnchorElement>('a[aria-current="page"]')].map((a) => a.getAttribute("href")),
+      );
+      for (const link of kept.querySelectorAll<HTMLAnchorElement>("a[href]")) {
+        if (current.has(link.getAttribute("href"))) link.setAttribute("aria-current", "page");
+        else link.removeAttribute("aria-current");
+      }
+    }
+  });
+
+  // The letter under the pointer hops, and its neighbours hop lower, so sweeping
+  // across the title sends a wave along under the cursor. A hop that has started
+  // always finishes, even if the pointer has already moved on.
+  const DURATION = 600; // ms per hop
+  const LIFT = 0.28; // em, for a full hop
+  /** How high a hop goes, by distance from the hovered letter. */
+  const FALLOFF = [1, 0.5, 0.2];
+
+  /**
+   * Height of a full hop at progress p in [0, 1]: up, a slight dip below, rest.
+   * Squared sines start and end every phase at zero speed, so nothing jerks.
+   */
+  const shape = (p: number) =>
+    p < 0.7
+      ? Math.sin((Math.PI * p) / 0.7) ** 2
+      : -0.15 * Math.sin((Math.PI * (p - 0.7)) / 0.3) ** 2;
+
+  const brand = document.querySelector<HTMLElement>(".brand");
+  const letters = [...(brand?.querySelectorAll<HTMLElement>(".letter") ?? [])];
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+
+  /**
+   * One box per letter loses the font's kerning, which only applies between letters
+   * in the same run of text. Set each word as plain text in a hidden probe, read where
+   * every letter lands there, and nudge the boxes by the difference. Margins are in em
+   * so they keep matching when the title changes size.
+   */
+  function restoreKerning() {
+    if (!brand) return;
+    const fontSize = parseFloat(getComputedStyle(brand).fontSize);
+    const range = document.createRange();
+    for (const word of brand.querySelectorAll<HTMLElement>(".word")) {
+      const boxes = [...word.querySelectorAll<HTMLElement>(".letter")];
+      boxes.forEach((box) => (box.style.marginLeft = ""));
+      const probe = document.createElement("span");
+      probe.textContent = word.textContent;
+      probe.style.cssText = "position: absolute; visibility: hidden; white-space: pre";
+      word.append(probe);
+      const text = probe.firstChild!;
+      let offset = 0;
+      const natural = boxes.map((box) => {
+        range.setStart(text, offset);
+        offset += box.textContent!.length;
+        range.setEnd(text, offset);
+        return range.getBoundingClientRect().left;
+      });
+      probe.remove();
+      const split = boxes.map((box) => box.getBoundingClientRect().left);
+      boxes.forEach((box, i) => {
+        if (i === 0) return;
+        const shift = natural[i] - natural[i - 1] - (split[i] - split[i - 1]);
+        if (Math.abs(shift) > 0.01) box.style.marginLeft = `${(shift / fontSize).toFixed(4)}em`;
+      });
+    }
+  }
+  // Measure with the real font, not the fallback shown while it loads.
+  document.fonts.ready.then(restoreKerning);
+
+  /** The hops each letter is in, as start time and relative height. */
+  const hops = letters.map(() => [] as { start: number; amp: number }[]);
+  /** When each letter last started a full hop, to ignore repeat hovers mid-hop. */
+  const lastHovered = letters.map(() => -Infinity);
+  let frame = 0;
+
+  function render(now: number) {
+    let active = false;
+    letters.forEach((letter, i) => {
+      hops[i] = hops[i].filter((hop) => now - hop.start < DURATION);
+      // Overlapping hops take the highest, so a neighbour's small hop turning into
+      // a full one rises smoothly instead of jumping.
+      const height = hops[i].length
+        ? Math.max(...hops[i].map((hop) => hop.amp * shape((now - hop.start) / DURATION)))
+        : 0;
+      active ||= hops[i].length > 0;
+      letter.style.transform = height ? `translateY(${(-height * LIFT).toFixed(3)}em)` : "";
+      letter.style.color =
+        height > 0
+          ? `color-mix(in srgb, var(--accent) ${Math.round(height * 100)}%, var(--text))`
+          : "";
+    });
+    frame = active ? requestAnimationFrame(render) : 0;
+  }
+
+  brand?.addEventListener("mouseover", (event) => {
+    if (reducedMotion.matches) return;
+    const i = letters.indexOf((event.target as Element).closest<HTMLElement>(".letter")!);
+    const now = performance.now();
+    if (i < 0 || now - lastHovered[i] < DURATION) return;
+    lastHovered[i] = now;
+    FALLOFF.forEach((amp, distance) => {
+      for (const j of new Set([i - distance, i + distance])) {
+        if (j >= 0 && j < letters.length) hops[j].push({ start: now, amp });
+      }
+    });
+    frame ||= requestAnimationFrame(render);
+  });
+</script>
 
 <style is:global>
   :root {
@@ -141,12 +300,14 @@ const ogImageAlt = imageAlt ?? `${siteTitle}: animated visualizations of every p
   .site-header {
     display: flex;
     align-items: center;
-    padding: 14px 28px;
+    gap: 28px;
+    padding: 0 28px;
     background: var(--surface);
     border-bottom: 1px solid var(--border);
   }
 
   .brand {
+    padding-block: 14px;
     font-family: var(--font-display);
     font-weight: 700;
     font-size: 22px;
@@ -155,10 +316,56 @@ const ogImageAlt = imageAlt ?? `${siteTitle}: animated visualizations of every p
     color: var(--text);
   }
 
+  .brand .word {
+    display: inline-block;
+    white-space: nowrap;
+  }
+
+  .brand .letter {
+    display: inline-block;
+    /* Own layer per letter, so the hop moves by fractions of a pixel. Without it the
+       browser snaps text to whole pixels and a ~6px hop moves in visible steps. */
+    will-change: transform;
+  }
+
+  /* Section tabs: the current one is underlined along the header's bottom edge. */
+  .tabs {
+    align-self: stretch;
+    display: flex;
+    gap: 4px;
+  }
+
+  .tabs a {
+    display: flex;
+    align-items: center;
+    padding: 0 12px;
+    margin-bottom: -1px;
+    border-bottom: 2px solid transparent;
+    color: var(--muted);
+    font-weight: 500;
+    text-decoration: none;
+    transition:
+      color 0.12s,
+      border-color 0.12s;
+  }
+
+  .tabs a:hover {
+    color: var(--text);
+  }
+
+  .tabs a[aria-current="page"] {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+  }
+
   .shell {
     flex: 1;
     display: grid;
     grid-template-columns: 15rem minmax(0, 1fr);
+  }
+
+  .shell.no-sidebar {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .sidebar {
@@ -170,10 +377,6 @@ const ogImageAlt = imageAlt ?? `${siteTitle}: animated visualizations of every p
     border-right: 1px solid var(--border);
   }
 
-  .sidebar .eyebrow {
-    padding-inline: 10px;
-  }
-
   main {
     min-width: 0;
   }
@@ -181,7 +384,16 @@ const ogImageAlt = imageAlt ?? `${siteTitle}: animated visualizations of every p
   /* Phones: the day list becomes a scrollable strip under the header. */
   @media (max-width: 760px) {
     .site-header {
+      gap: 12px;
       padding-inline: 16px;
+    }
+
+    .brand {
+      font-size: 17px;
+    }
+
+    .tabs a {
+      padding: 0 8px;
     }
 
     .shell {
@@ -189,14 +401,14 @@ const ogImageAlt = imageAlt ?? `${siteTitle}: animated visualizations of every p
       grid-template-rows: auto 1fr;
     }
 
+    .shell.no-sidebar {
+      grid-template-rows: 1fr;
+    }
+
     .sidebar {
       padding: 10px 16px;
       border-right: none;
       border-bottom: 1px solid var(--border);
-    }
-
-    .sidebar .eyebrow {
-      display: none;
     }
   }
 </style>

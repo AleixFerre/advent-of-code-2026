@@ -1,0 +1,26 @@
+---
+import { STAR_PATH, STAR_STROKE, STAR_VIEWBOX } from "../../domain/star";
+
+/** The site's star (see `domain/star.ts`), 1em wide, in the current text colour. */
+interface Props {
+  class?: string;
+  [attr: string]: unknown;
+}
+
+// The rest carries the parent's scoped-style attribute, so its `.star` rules reach the svg.
+const { class: className, ...rest } = Astro.props;
+---
+
+<svg class:list={["star-icon", className]} viewBox={STAR_VIEWBOX} aria-hidden="true" {...rest}>
+  <path d={STAR_PATH} fill="currentColor" stroke="currentColor" stroke-width={STAR_STROKE} stroke-linejoin="round" />
+</svg>
+
+<style>
+  .star-icon {
+    display: inline-block;
+    flex: none;
+    width: 1em;
+    height: 1em;
+    vertical-align: -0.125em;
+  }
+</style>

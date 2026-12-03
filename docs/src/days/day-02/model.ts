@@ -12,12 +12,12 @@
  *   and so on (`indexAmount`). It never walks that order move by move: every
  *   move of a colour counts as a full turn (`amount × 6`), except the first
  *   one after a jump, which turns the jump instead (`+ d − 6`).
- * - Part 2's alternative (`day2-2-alt.ts`) skips the ordering: going round
+ * - Part 2's alternative (`day2-2-arnau.ts`) skips the ordering: going round
  *   that way, every move but one is a full turn and the needle ends on the
  *   first colour after red that appears, `1 + edgecase` sectors from red:
  *   `(n − 1) × 6 + 1 + edgecase`.
  *
- * Mirrors `day-2/day2.ts`, `day-2/day2-2.ts` and `day-2/day2-2-alt.ts`.
+ * Mirrors `day-2/day2-1-aleix.ts`, `day-2/day2-2-aleix.ts` and `day-2/day2-2-arnau.ts`.
  */
 import type { Part } from "../../domain/day";
 
@@ -139,7 +139,7 @@ export interface EdgeProbe {
   empty: boolean;
 }
 
-/** Part 2's alternative solution, `day2-2-alt.ts`. */
+/** Part 2's alternative solution, `day2-2-arnau.ts`. */
 export interface Alt {
   /** `input.length`. */
   n: number;
@@ -150,6 +150,8 @@ export interface Alt {
 
 export interface Day2Model {
   part: Part;
+  /** The solution file replayed: undefined for the main one, otherwise its variant ("arnau", "reference"). */
+  variant?: string;
   /** The input moves. */
   input: number[];
   /** Part 1 only: the input walked move by move. */
@@ -239,17 +241,24 @@ function solveAlt(moves: number[], counts: number[]): Alt {
   return { n: moves.length, probes, edgecase };
 }
 
-/** `variant` picks an alternative solution of the part: "alt" is `day2-2-alt.ts`. */
+/**
+ * `variant` picks an alternative solution of the part: "arnau" is
+ * `day2-2-arnau.ts`, "reference" `day2-1-reference.ts` / `day2-2-reference.ts`. The
+ * reference's part 2 is the same closed formula as Arnau's: its `lowest` colour after red
+ * is `1 + edgecase`, and `n × 6 − (6 − lowest)` is `(n − 1) × 6 + 1 + edgecase`.
+ * (Part 1's alternatives walk the program the same way as the main one.)
+ */
 export function solve(moves: number[], part: Part, variant?: string): Day2Model {
+  const named = variant ? { variant } : {};
   if (part === 1) {
     const w = walk(moves);
-    return { part, input: moves, walk: w, total: w.total };
+    return { part, ...named, input: moves, walk: w, total: w.total };
   }
 
   const frequencies = count(moves);
-  if (variant === "alt") {
+  if (variant === "arnau" || variant === "reference") {
     const alt = solveAlt(moves, frequencies.counts);
-    return { part, input: moves, count: frequencies, alt, total: (alt.n - 1) * AMOUNT + 1 + alt.edgecase };
+    return { part, ...named, input: moves, count: frequencies, alt, total: (alt.n - 1) * AMOUNT + 1 + alt.edgecase };
   }
   const steps = order(frequencies.counts);
   const groups = sumGroups(steps);

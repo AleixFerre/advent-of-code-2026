@@ -735,11 +735,31 @@ interface CodeLines {
 }
 
 /**
- * The lines of `day1.ts` / `day1-2.ts`, or of an alternative: "alt" is
- * Arnau's `day1-alt.ts`, "alt2" Joel's `day1-alt2.ts` (and their `-2` twins).
+ * The lines of `day1-1-aleix.ts` / `day1-2-aleix.ts`, or of an alternative: "arnau" is
+ * Arnau's `day1-1-arnau.ts`, "joel" Joel's `day1-1-joel.ts`, "reference" the
+ * reference `day1-1-reference.ts` (and their `-2` twins).
  */
+// The team's two parts share their line texts: only the comparator differs.
 export function codeLines(part: Part, variant?: string): CodeLines {
-  if (variant === "alt") {
+  // The reference: both parts count the same way, then sort the other way round.
+  if (variant === "reference") {
+    const [sorter, picked] = part === 1 ? ["mostCommonFirst", "mostCommon"] : ["leastCommonFirst", "leastCommon"];
+    return {
+      start: "const counts = countIds(",
+      first: "counts.set(id, (counts.get(id) ?? 0) + 1)",
+      again: "counts.set(id, (counts.get(id) ?? 0) + 1)",
+      sort: ".sort(([, a], [, b])",
+      pick: `${sorter}(counts).slice(0, 3)`,
+      multiply: "entries.reduce(",
+      print: `console.log(productOfIds(${picked}))`,
+      num: "id",
+      current: "counts.get(id)",
+      size: "counts.size",
+      picked,
+      answer: `productOfIds(${picked})`,
+    };
+  }
+  if (variant === "arnau") {
     return {
       start: "var arr = file.split",
       first: "else resArr.set(b, 1)",
@@ -755,21 +775,22 @@ export function codeLines(part: Part, variant?: string): CodeLines {
       answer: "res",
     };
   }
-  if (variant === "alt2") {
-    const picked = part === 1 ? "topThree" : "leastThree";
+  // Joel's Java method: it counts with a stream and returns the three entries;
+  // the multiplying happens outside it, so the last steps stay on its return.
+  if (variant === "joel") {
     return {
-      start: "const lines",
-      first: "map.set(line",
-      again: "map.set(line",
-      sort: "toSorted",
-      pick: "slice(0, 3)",
-      multiply: "const answer",
-      print: "console.log(answer)",
+      start: "try (Stream<String> lines",
+      first: "Collectors.counting()",
+      again: "Collectors.counting()",
+      sort: ".sorted(",
+      pick: ".limit(3)",
+      multiply: "Collectors.toList()",
+      print: "Collectors.toList()",
       num: "line",
-      current: "map.get(line)",
-      size: "map.size",
-      picked,
-      answer: "answer",
+      current: "counts.get(line)",
+      size: "counts.size()",
+      picked: "limit(3)",
+      answer: "product",
     };
   }
   return {

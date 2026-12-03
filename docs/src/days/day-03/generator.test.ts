@@ -9,7 +9,7 @@ const generate = (seed: Seed) => randomInput(generator, seed).text;
 
 const SEEDS = ["a", "k3x9q", "zzzzz", "00000", "hello", "q1w2e", "abcde", "9", "seed1", "seed2"];
 
-// --- reference: `day-3/day3.ts` and `day-3/day3-2.ts`, minus the file reading ---------
+// --- reference: `day-3/day3-1-aleix.ts` and `day-3/day3-2-aleix.ts`, minus the file reading ---------
 
 const isPoint = (table: string[], row: number, col: number) => table[row]?.[col] === "#";
 
@@ -47,7 +47,7 @@ function reference2(table: string[]): number {
   return total;
 }
 
-/** `day-3/day3-2-alt.ts`, minus the file reading. */
+/** `day-3/day3-2-arnau.ts`, minus the file reading. */
 function referenceAlt(file: string): number {
   const trees = file.split("\n").map((a) => a.split(""));
   let res = 0;
@@ -67,7 +67,7 @@ function referenceAlt(file: string): number {
   return res;
 }
 
-/** `day-3/day3-2-alt2.ts`, minus the file reading. */
+/** `day-3/day3-2-joel.ts`, minus the file reading. */
 function referencePairs(file: string): number {
   const grid = file.split("\n");
   const has = (r: number, c: number) => grid[r]?.[c] === "#";
@@ -92,7 +92,7 @@ function referencePairs(file: string): number {
   return count;
 }
 
-/** Candidates `day3-2-alt.ts` tries from `(i, j)`, in its order. */
+/** Candidates `day3-2-arnau.ts` tries from `(i, j)`, in its order. */
 function altCandidates(rows: number, cols: number, i: number, j: number) {
   const out: { size: number; rotation: number }[] = [];
   for (let n = 1; n < rows - i && n < cols - j; n++) {
@@ -147,14 +147,14 @@ describe("day 3 model", () => {
 
   test("the alternative finds the same squares from other corners", () => {
     const grid = parseGrid(sample);
-    const alt = solve(grid, 2, "alt");
+    const alt = solve(grid, 2, "arnau");
     expect(alt.alt).toBe(true);
     expect(alt.total).toBe(4);
     expect(referenceAlt(sample.trimEnd())).toBe(4);
     // Only part 2 has an alternative.
-    expect(solve(grid, 1, "alt").alt).toBe(false);
+    expect(solve(grid, 1, "arnau").alt).toBe(false);
 
-    // Tilted the other way: corners (1,0) (0,2) (2,3) (3,1). `day3-2.ts` sees it
+    // Tilted the other way: corners (1,0) (0,2) (2,3) (3,1). `day3-2-aleix.ts` sees it
     // from (1, 0) with rotation -1; the alternative, whose `m` is never
     // negative, from (0, 2) with n = 1, m = 2.
     const text = "..#.\n#...\n...#\n.#..";
@@ -162,7 +162,7 @@ describe("day 3 model", () => {
     expect(main2.total).toBe(1);
     expect(main2.bases[main2.squares[0]!.base]).toMatchObject({ row: 1, col: 0 });
     expect(main2.squares[0]).toMatchObject({ size: 2, rotation: -1 });
-    const tilted = solve(parseGrid(text), 2, "alt");
+    const tilted = solve(parseGrid(text), 2, "arnau");
     expect(tilted.total).toBe(1);
     expect(referenceAlt(text)).toBe(1);
     const square = tilted.squares[0]!;
@@ -180,7 +180,7 @@ describe("day 3 model", () => {
   });
 
   test("the alternative's candidates are its loops'", () => {
-    const model = solve(parseGrid(sample), 2, "alt");
+    const model = solve(parseGrid(sample), 2, "arnau");
     for (const base of model.bases) {
       const expected = altCandidates(model.grid.rows, model.grid.cols, base.row, base.col);
       expect(base.candidates).toBe(expected.length);
@@ -197,40 +197,38 @@ describe("day 3 model", () => {
     expect(corners[ALT_CHECK_ORDER[2]]).toEqual({ row: 5, col: 6 });
   });
 
-  test("the second alternative finds every square once, from its first corner", () => {
+  test("the second alternative (Joel's Java) finds every square 4 times, once from each side", () => {
     const grid = parseGrid(sample);
-    const pairs = solve(grid, 2, "alt2");
+    const pairs = solve(grid, 2, "joel");
     expect(pairs.pairs).toBe(true);
     expect(pairs.alt).toBe(false);
     expect(pairs.total).toBe(4);
-    expect(pairs.squares.length).toBe(4);
+    expect(pairs.squares.length).toBe(16);
     expect(referencePairs(sample.trimEnd())).toBe(4);
     // Only part 2 has it.
-    expect(solve(grid, 1, "alt2").pairs).toBe(false);
+    expect(solve(grid, 1, "joel").pairs).toBe(false);
 
     const order = (c: { row: number; col: number }) => c.row * grid.cols + c.col;
     const key = (corners: readonly { row: number; col: number }[]) => corners.map(order).sort((x, y) => x - y).join(" ");
     for (const square of pairs.squares) {
-      // A is the first corner in reading order.
-      const [a, ...rest] = square.corners;
-      for (const c of rest) expect(order(c)).toBeGreaterThan(order(a));
       expect(pairCornersAt(pairs, square.base, square.candidate)).toEqual(square.corners);
     }
-    const keys = pairs.squares.map((s) => key(s.corners));
-    expect(new Set(keys).size).toBe(keys.length);
-    expect(new Set(keys)).toEqual(new Set(solve(grid, 2).squares.map((s) => key(s.corners))));
+    const counts = new Map<string, number>();
+    for (const s of pairs.squares) counts.set(key(s.corners), (counts.get(key(s.corners)) ?? 0) + 1);
+    expect([...counts.values()].every((n) => n === 4)).toBe(true);
+    expect(new Set(counts.keys())).toEqual(new Set(solve(grid, 2).squares.map((s) => key(s.corners))));
   });
 
-  test("the second alternative's candidates are the `#` below A and not to its right", () => {
+  test("the second alternative's candidates are every other `#` whose C and D land on the grid", () => {
     const grid = parseGrid(sample);
-    const model = solve(grid, 2, "alt2");
+    const model = solve(grid, 2, "joel");
     const on = (c: { row: number; col: number }) => c.row >= 0 && c.row < grid.rows && c.col >= 0 && c.col < grid.cols;
     model.bases.forEach((a, k) => {
       const expected = grid.points
         .map((_, j) => j)
         .filter((j) => {
           const b = grid.points[j]!;
-          return b.row > a.row && b.col <= a.col && pairCorners(a, b).every(on);
+          return j !== k && pairCorners(a, b).every(on);
         });
       expect(a.candidates).toBe(expected.length);
       expected.forEach((j, index) => expect(partnerAt(model, k, index)).toBe(j));
@@ -273,9 +271,9 @@ describe("day 3 generator", () => {
       expect(part1).toBeGreaterThan(0);
       const part2 = solve(grid, 2).total;
       expect(part2).toBe(reference2(tableOf(text)));
-      expect(solve(grid, 2, "alt").total).toBe(part2);
+      expect(solve(grid, 2, "arnau").total).toBe(part2);
       expect(referenceAlt(text)).toBe(part2);
-      expect(solve(grid, 2, "alt2").total).toBe(part2);
+      expect(solve(grid, 2, "joel").total).toBe(part2);
       expect(referencePairs(text)).toBe(part2);
     }
   });

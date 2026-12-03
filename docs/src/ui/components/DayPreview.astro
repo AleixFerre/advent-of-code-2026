@@ -1,18 +1,33 @@
 ---
+import type { PartWinner } from "../../application/winners";
 import { PARTS, type Day } from "../../domain/day";
 import { dayUrl } from "../routes";
+import Avatar from "./Avatar.astro";
+import Place from "./Place.astro";
+import Star from "./Star.astro";
 
 interface Props {
   day: Day;
   /** Parts solved. */
   stars: number;
+  /** Each reviewed part's best solution: the one the preview plays. */
+  winners?: PartWinner[];
 }
 
-const { day, stars } = Astro.props;
+const { day, stars, winners = [] } = Astro.props;
 const href = dayUrl(day.number);
+const winnerOf = (part: number) => winners.find((winner) => winner.part === part);
+const names = (winner: PartWinner) => winner.authors.map((author) => author.name).join(" & ");
+// What each part asks, in our own words (from the day's review), and who solved it best.
+const problems = PARTS.flatMap((part) => {
+  const problem = day.review?.[part]?.problem;
+  return problem ? [{ part, problem, winner: winnerOf(part) }] : [];
+});
+// The solution file the preview plays for each part: the winner's ("" for the main one).
+const variants = JSON.stringify(Object.fromEntries(winners.map((winner) => [winner.part, winner.variant ?? ""])));
 ---
 
-<section class="featured" aria-labelledby="featured-title" data-preview={day.hasVisualization ? "" : undefined} data-day={day.number}>
+<section class="featured" aria-labelledby="featured-title" data-preview={day.hasVisualization ? "" : undefined} data-day={day.number} data-variants={variants}>
   {
     day.hasVisualization && (
       <a class="screen" href={href} tabindex="-1" aria-hidden="true">
@@ -32,20 +47,36 @@ const href = dayUrl(day.number);
       {day.label}{day.puzzleTitle && <span class="title"> · {day.puzzleTitle}</span>}
     </h2>
     <p class="stars" aria-label={`${stars} of ${PARTS.length} stars`}>
-      {PARTS.map((part) => <span class:list={["star", { earned: part <= stars }]}>★</span>)}
+      {PARTS.map((part) => <Star class:list={["star", { earned: part <= stars }]} />)}
     </p>
-    {day.description && <p class="description">{day.description}</p>}
-
-    {
-      day.hasVisualization && (
-        <p class="now" aria-hidden="true">
-          <span class="dot" title="Live preview" />
-          <strong data-part>Part 1</strong>
-          <span data-chapter hidden />
-          <span class="status" data-status />
-        </p>
-      )
-    }
+    <div class="body">
+      {
+        problems.length > 0 && (
+          <dl class="problem" aria-label="The puzzle">
+            {problems.map(({ part, problem, winner }) => (
+              <div data-problem={part}>
+                <dt>
+                  Part {part}
+                  {winner && (
+                    <span class="winner" title={`Best solution: ${names(winner)}, ${winner.score.toFixed(1)} out of 10`}>
+                      <Place rank={1} size={20} />
+                      <span class="avatars">
+                        {winner.authors.map((author) => (
+                          <Avatar author={author} size={18} />
+                        ))}
+                      </span>
+                      <span class="name">{names(winner)}</span>
+                      <span class="score">{winner.score.toFixed(1)}</span>
+                    </span>
+                  )}
+                </dt>
+                <dd>{problem}</dd>
+              </div>
+            ))}
+          </dl>
+        )
+      }
+    </div>
 
     <a class="open" href={href}>
       Open {day.label}
@@ -58,29 +89,50 @@ const href = dayUrl(day.number);
 
 <script>
   import { createPreviewServices, inputs } from "../../container";
+  import { onPageLoad } from "../page-lifecycle";
   import { mountPreview } from "../preview-controller";
 
-  for (const root of document.querySelectorAll<HTMLElement>("[data-preview]")) {
-    mountPreview(root, { inputs, createPreviewServices });
-  }
+  // Beside the canvas, the puzzle text gets a fixed height: use the largest
+  // size, from 20px down to 12px, that fits it without scrolling. Stacked, it
+  // keeps 14px and the card grows instead.
+  const stacked = matchMedia("(max-width: 1100px)");
+
+  onPageLoad((signal) => {
+    for (const root of document.querySelectorAll<HTMLElement>("[data-preview]")) {
+      mountPreview(root, { inputs, createPreviewServices }, signal);
+    }
+
+    for (const body of document.querySelectorAll<HTMLElement>(".featured .body")) {
+      const fit = () => {
+        let size = stacked.matches ? 14 : 20;
+        body.style.setProperty("--problem-size", `${size}px`);
+        if (stacked.matches) return;
+        while (body.scrollHeight > body.clientHeight && size > 12) {
+          size -= 0.5;
+          body.style.setProperty("--problem-size", `${size}px`);
+        }
+      };
+      const sizes = new ResizeObserver(fit);
+      sizes.observe(body);
+      signal.addEventListener("abort", () => sizes.disconnect(), { once: true });
+      document.fonts.ready.then(fit);
+    }
+  });
 </script>
 
 <style>
-  /* Grows into whatever height the page leaves. Never shrinks below its
-     content (overflow: hidden would otherwise let it clip the info column). */
+  /* Fills the height its parent gives it. On wide screens that height is all
+     it gets (the home page must not scroll), so the info column scrolls on its
+     own when the text doesn't fit; stacked, it grows to fit its content. */
   .featured {
     flex: 1 1 0;
-    min-height: min-content;
+    min-height: 0;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 23rem;
+    grid-template-columns: minmax(0, 1fr) 22rem;
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius);
     overflow: hidden;
-  }
-
-  [hidden] {
-    display: none !important;
   }
 
   /* --- live canvas ---------------------------------------------------------- */
@@ -105,21 +157,6 @@ const href = dayUrl(day.number);
     width: 100%;
     height: 100%;
     font-family: var(--font-mono);
-  }
-
-  .dot {
-    align-self: center;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--accent);
-    animation: pulse 1.6s ease-in-out infinite;
-  }
-
-  @keyframes pulse {
-    50% {
-      opacity: 0.3;
-    }
   }
 
   /* Hover feedback drawn around the canvas, never over the drawing: every
@@ -161,6 +198,7 @@ const href = dayUrl(day.number);
   /* --- info column ---------------------------------------------------------- */
 
   .info {
+    min-height: 0;
     display: flex;
     flex-direction: column;
     align-items: flex-start;
@@ -197,35 +235,98 @@ const href = dayUrl(day.number);
     color: var(--accent);
   }
 
-  .description {
-    margin: 0;
-    color: var(--muted);
+  /* The puzzle text takes all the height the title and the button leave, so its box reaches down to them. Its size shrinks (script
+     above) to fit; scrolling is only the last resort on very short screens. */
+  .body {
+    flex: 1 1 0;
+    min-height: 0;
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    scrollbar-width: thin;
   }
 
-  .now {
+  .problem {
+    flex: 1 0 auto;
     margin: 0;
     display: flex;
-    flex-wrap: wrap;
-    gap: 4px 8px;
-    font-size: 13px;
-    color: var(--muted);
+    flex-direction: column;
+    gap: 12px;
+    padding: 12px 14px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-alt);
+    font-size: var(--problem-size, 14px);
   }
 
-  .now strong {
-    color: var(--accent);
+  /* Grows a little with the text when the text grows. */
+  .problem dt {
+    font-size: max(12px, 0.8em);
     font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--accent);
   }
 
-  [data-chapter]::before {
-    content: "· ";
-    color: var(--faint);
+  .problem dd {
+    margin: 0;
   }
 
-  .status {
-    flex-basis: 100%;
+  /* The part on the canvas reads in full; the other one fades back until it's
+     pointed at, which plays it (see the preview controller). */
+  .problem > [data-problem] {
+    transition: opacity 0.2s;
+  }
+
+  .problem:has(.playing) > [data-problem]:not(.playing) {
+    opacity: 0.55;
+  }
+
+  .problem > [data-problem]:hover {
+    opacity: 1;
+  }
+
+  .problem dt {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  /* The part's best solution, on the right of its heading. */
+  .winner {
+    min-width: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    letter-spacing: normal;
+    text-transform: none;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .avatars {
+    display: inline-flex;
+  }
+
+  /* Co-winners overlap a little. */
+  .avatars > :global(* + *) {
+    margin-left: -5px;
+    box-shadow: 0 0 0 2px var(--surface-alt);
+  }
+
+  .winner .name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .winner .score {
     font-family: var(--font-mono);
-    font-size: 12px;
-    color: var(--faint);
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
+    color: var(--muted);
   }
 
   .open {
@@ -260,14 +361,41 @@ const href = dayUrl(day.number);
     box-shadow: 0 0 0 4px var(--ink-soft);
   }
 
+  /* Short screens beside the canvas: tighter padding and the stars move up
+     next to "Latest solved", so the puzzle text keeps a readable size. */
+  @media (min-width: 1101px) and (max-height: 820px) {
+    .info {
+      position: relative;
+      gap: 8px;
+      padding: 18px 20px;
+    }
+
+    .stars {
+      position: absolute;
+      top: 18px;
+      right: 20px;
+    }
+
+    .problem {
+      gap: 8px;
+      padding: 10px 14px;
+    }
+  }
+
   @media (max-width: 1100px) {
     .featured {
+      min-height: min-content;
       grid-template-columns: minmax(0, 1fr);
       grid-template-rows: minmax(200px, 1fr) auto;
     }
 
     .screen {
       min-height: 200px;
+    }
+
+    .body {
+      flex: none;
+      overflow-y: visible;
     }
 
     .screen {
@@ -288,12 +416,6 @@ const href = dayUrl(day.number);
   @media (max-width: 760px) {
     .info {
       padding: 16px;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .dot {
-      display: none;
     }
   }
 </style>

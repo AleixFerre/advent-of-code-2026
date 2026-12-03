@@ -1,0 +1,53 @@
+---
+import type { GetStaticPaths } from "astro";
+import { catalog, solutions } from "../../../container";
+import { authorSlug, dayViews, viewPath, type DayView, type PanelTab } from "../../../domain/day-view";
+import { PARTS, type Day } from "../../../domain/day";
+import { rankPart } from "../../../domain/review";
+import Stage from "../../../ui/components/Stage.astro";
+import Layout from "../../../ui/layouts/Layout.astro";
+import { dayPreviewImage } from "../../../ui/routes";
+
+// day/3/ and one page per part, solution and panel tab under it (see `domain/day-view.ts`).
+export const getStaticPaths = (async () => {
+  const pages = await Promise.all(
+    catalog.days.map(async (day) => {
+      const parts = await Promise.all(
+        PARTS.map(async (part) => {
+          const files = await solutions.loadAll(day.number, part);
+          const review = day.review?.[part];
+          const authors = new Set([
+            ...files.map((file) => authorSlug(file.author)),
+            ...(review ? rankPart(review).map((r) => authorSlug(r.author)) : []),
+          ]);
+          const tabs: PanelTab[] = review ? ["code", "review"] : ["code"];
+          return { part, authors: [...authors], tabs };
+        }),
+      );
+      const views: (DayView | undefined)[] = [undefined, ...dayViews(parts)];
+      return views.map((view) => ({
+        params: { day: String(day.number), view: view && viewPath(view) },
+        props: { day, view },
+      }));
+    }),
+  );
+  return pages.flat();
+}) satisfies GetStaticPaths;
+
+interface Props {
+  day: Day;
+  view?: DayView;
+}
+
+const { day, view } = Astro.props;
+---
+
+<Layout
+  title={day.label}
+  description={day.description}
+  currentDay={day.number}
+  image={dayPreviewImage(day.number)}
+  imageAlt={`${day.title}: a frame of its visualization`}
+>
+  <Stage day={day} view={view} />
+</Layout>

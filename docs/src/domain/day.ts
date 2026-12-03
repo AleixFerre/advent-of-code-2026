@@ -2,6 +2,7 @@
  * A puzzle day as the site sees it: what it declares and what it ships.
  * Pure: no framework, DOM or storage access.
  */
+import type { DayReview } from "./review";
 
 export type Part = 1 | 2;
 export const PARTS: readonly Part[] = [1, 2];
@@ -27,6 +28,8 @@ export function defineDay(meta: DayMeta): DayMeta {
 /** What a day folder ships besides its metadata. */
 export interface DayAssets {
   hasVisualization: boolean;
+  /** What each part asks and how each solution rates (`review.ts`). */
+  review?: DayReview;
 }
 
 export interface Day {
@@ -41,6 +44,8 @@ export interface Day {
   hasVisualization: boolean;
   /** See `DayMeta.previewFrame`. */
   previewFrame: number;
+  /** See `DayAssets.review`. */
+  review?: DayReview;
 }
 
 export function createDay(number: number, meta: DayMeta, assets: DayAssets): Day {
@@ -53,6 +58,7 @@ export function createDay(number: number, meta: DayMeta, assets: DayAssets): Day
     description: meta.description,
     hasVisualization: assets.hasVisualization,
     previewFrame: Math.min(1, Math.max(0, meta.previewFrame ?? 1)),
+    ...(assets.review ? { review: assets.review } : {}),
   };
 }
 

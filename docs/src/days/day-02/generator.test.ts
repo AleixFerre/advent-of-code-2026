@@ -8,7 +8,7 @@ const generate = (seed: Seed) => randomInput(generator, seed).text;
 
 const SEEDS = ["a", "k3x9q", "zzzzz", "00000", "hello", "q1w2e", "abcde", "9", "seed1", "seed2"];
 
-// --- reference: `day-2/day2.ts` and `day-2/day2-2.ts`, minus the file reading ---------
+// --- reference: `day-2/day2-1-aleix.ts` and `day-2/day2-2-aleix.ts`, minus the file reading ---------
 
 function reference1(moves: number[]): number {
   let current = 0;
@@ -53,7 +53,7 @@ function reference2(moves: number[]): { sum: number; indexAmount: [number, numbe
   return { sum, indexAmount };
 }
 
-/** `day-2/day2-2-alt.ts`. */
+/** `day-2/day2-2-arnau.ts`. */
 function referenceAlt(moves: number[]): number {
   const count = new Array<number>(AMOUNT).fill(0);
   for (const move of moves) count[move]!++;
@@ -101,24 +101,24 @@ describe("day 2 model", () => {
       expect(solve(moves, 1).total).toBe(reference1(moves));
       expect(solve(moves, 2).total).toBe(sum);
       expect(sum).toBe(walkSorted(indexAmount));
-      expect(solve(moves, 2, "alt").total).toBe(referenceAlt(moves));
+      expect(solve(moves, 2, "arnau").total).toBe(referenceAlt(moves));
     }
   });
 
   test("the alternative agrees with part 2 whenever red is there, missing colours included", () => {
     for (const input of ["r", "rrr", "rv", "rb", "ry", "rgv", "rvobyrrbvoyrbbvr", "rrbbvv", "rgg"]) {
       const moves = parseMoves(input);
-      const model = solve(moves, 2, "alt");
+      const model = solve(moves, 2, "arnau");
       expect(model.total).toBe(solve(moves, 2).total);
       expect(model.total).toBe(referenceAlt(moves));
     }
     // The bundled sample without o or y: edgecase 2, the needle ends on g.
     const edge = parseMoves("rgvbrrbgvvbgr");
-    expect(solve(edge, 2, "alt").alt!.edgecase).toBe(2);
-    expect(solve(edge, 2, "alt").total).toBe(75);
+    expect(solve(edge, 2, "arnau").alt!.edgecase).toBe(2);
+    expect(solve(edge, 2, "arnau").total).toBe(75);
     expect(solve(edge, 2).total).toBe(75);
     // No o or y: the loop marks both and stops at g.
-    expect(solve(parseMoves("rgv"), 2, "alt").alt!.probes.map((p) => p.empty)).toEqual([true, true, false]);
+    expect(solve(parseMoves("rgv"), 2, "arnau").alt!.probes.map((p) => p.empty)).toEqual([true, true, false]);
   });
 });
 

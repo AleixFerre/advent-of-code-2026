@@ -3,21 +3,59 @@ import { Code } from "astro:components";
 import { solutions } from "../../container";
 import { avatarUrl } from "../../domain/author";
 import { PARTS, type Day } from "../../domain/day";
+import { authorSlug, type DayView } from "../../domain/day-view";
+import { CRITERIA, criterionLabel, formatTime, rankPart, referenceOf } from "../../domain/review";
+import Avatar from "./Avatar.astro";
+import Place from "./Place.astro";
 
 interface Props {
   day: Day;
+  /** What the page's address picked: the part, whose solution and which tab. Part 1's main solution by default. */
+  view?: DayView;
 }
 
-const { day } = Astro.props;
+const { day, view } = Astro.props;
 
 // Each part's main solution first, then its alternatives (dayN-2-alt.ts), shown as their authors' avatars.
 const parts = await Promise.all(
   PARTS.map(async (part) => ({ part, files: await solutions.loadAll(day.number, part) })),
 );
 const hasCode = parts.some(({ files }) => files.length > 0);
+
+// The view the page opens on; the stage controller takes over from there.
+const shownPart = view?.part ?? PARTS[0]!;
+const shownVariant =
+  parts.find(({ part }) => part === shownPart)?.files.find((file) => authorSlug(file.author) === view?.author)?.variant ?? "";
+const variantOf = (part: number, variant = "") => (part === shownPart ? variant === shownVariant : variant === "");
+const shownTab = view?.tab === "review" && day.review?.[shownPart] ? "review" : "code";
+
+// The Review tab: what each part asks, each author's approach (in the code
+// panel's order) and the ranking of their solutions. The reference
+// solution heads the list without a place: the team's places don't count it.
+const reviews = parts.flatMap(({ part, files }) => {
+  const review = day.review?.[part];
+  if (!review) return [];
+  const reference = referenceOf(review);
+  const ranking = [...(reference ? [{ ...reference, rank: undefined }] : []), ...rankPart(review)];
+  const order = files.map((file) => file.author.name);
+  const position = (name: string) => (order.includes(name) ? order.indexOf(name) : order.length);
+  const approaches = [...ranking]
+    .sort((a, b) => position(a.author.name) - position(b.author.name))
+    .map(({ author, review }) => ({ author, approach: review.approach }));
+  return [{ part, problem: review.problem, approaches, ranking }];
+});
 ---
 
-<section class="stage" data-stage data-day={day.number} data-preview-frame={day.previewFrame}>
+<section
+  class="stage"
+  data-stage
+  data-day={day.number}
+  data-preview-frame={day.previewFrame}
+  data-view-part={shownPart}
+  data-view-variant={shownVariant}
+  data-view-author={view?.author}
+  data-view-tab={view?.tab}
+>
   <div class="main">
     <div class="title-row">
       <h1>{day.label}{day.puzzleTitle && <span> · {day.puzzleTitle}</span>}</h1>
@@ -126,43 +164,26 @@ const hasCode = parts.some(({ files }) => files.length > 0);
         </svg>
       </span>
     </div>
-    <div class="code-head">
-      {
-        parts.map(({ part, files }) =>
-          files.length > 0 ? (
-            <div class="authors" role="group" aria-label={`Part ${part} solutions`} data-code-name={part} hidden={part !== 1}>
-              {files.map((file, i) => (
-                <button
-                  type="button"
-                  class="author"
-                  data-variant={file.variant ?? ""}
-                  aria-pressed={i === 0 ? "true" : "false"}
-                  aria-label={`${file.author.name}${file.author.login ? ` (@${file.author.login})` : ""}'s solution`}
-                >
-                  <span class="avatar" aria-hidden="true">
-                    {file.author.name.charAt(0)}
-                    {avatarUrl(file.author) && (
-                      <img src={avatarUrl(file.author)} alt="" width="28" height="28" loading="lazy" onerror="this.remove()" />
-                    )}
-                  </span>
-                  <span class="tip" role="tooltip">
-                    <strong>{file.author.name}</strong>
-                    {file.author.login && <span>@{file.author.login}</span>}
-                  </span>
-                </button>
-              ))}
-            </div>
-          ) : (
-            <span class="file-name" data-code-name={part} hidden={part !== 1}>
-              {files[0]?.name ?? `Part ${part}`}
-            </span>
-          ),
-        )
-      }
+    <div class="panel-head">
+      <div class="panel-tabs" role="group" aria-label="Panel">
+        <button type="button" data-panel-tab="code" aria-pressed={shownTab === "code" ? "true" : "false"} aria-controls={`code-tab-${day.number}`}>
+          Code
+        </button>
+        <button
+          type="button"
+          data-panel-tab="review"
+          aria-pressed={shownTab === "review" ? "true" : "false"}
+          aria-controls={`review-tab-${day.number}`}
+          disabled={!day.review}
+          title={day.review ? undefined : "No review for this day yet"}
+        >
+          Review
+        </button>
+      </div>
       <div class="parts" role="group" aria-label="Part">
         {
-          PARTS.map((part, i) => (
-            <button type="button" data-part={part} aria-pressed={i === 0 ? "true" : "false"}>
+          PARTS.map((part) => (
+            <button type="button" data-part={part} aria-pressed={part === shownPart ? "true" : "false"}>
               Part {part}
             </button>
           ))
@@ -170,38 +191,183 @@ const hasCode = parts.some(({ files }) => files.length > 0);
       </div>
     </div>
 
-    {
-      parts.flatMap(({ part, files }) =>
-        files.length > 0
-          ? files.map((file, i) => (
-              <div class="code-body" data-code-part={part} data-code-variant={file.variant ?? ""} hidden={part !== 1 || i > 0}>
-                <Code code={file.source.trimEnd()} lang="ts" theme="github-light" />
+    <div class="tab-panel" id={`code-tab-${day.number}`} data-panel="code" hidden={shownTab !== "code"}>
+      <div class="code-head">
+        {
+          parts.map(({ part, files }) =>
+            files.length > 0 ? (
+              <div class="authors" role="group" aria-label={`Part ${part} solutions`} data-code-name={part} hidden={part !== shownPart}>
+                {files.map((file) => (
+                  <button
+                    type="button"
+                    class="author"
+                    data-variant={file.variant ?? ""}
+                    data-author={authorSlug(file.author)}
+                    aria-pressed={variantOf(part, file.variant) ? "true" : "false"}
+                    aria-label={`${file.author.name}${file.author.login ? ` (@${file.author.login})` : ""}'s solution`}
+                  >
+                    <span class="avatar" aria-hidden="true">
+                      {file.author.name.charAt(0)}
+                      {avatarUrl(file.author) && (
+                        <img src={avatarUrl(file.author)} alt="" width="28" height="28" loading="lazy" onerror="this.remove()" />
+                      )}
+                    </span>
+                    <span class="tip" role="tooltip">
+                      <strong>{file.author.name}</strong>
+                      {file.author.login && <span>@{file.author.login}</span>}
+                      {file.lang === "java" && <span>in Java</span>}
+                      {file.author.reference && <span>Not ranked</span>}
+                    </span>
+                  </button>
+                ))}
               </div>
-            ))
-          : [
-              <div class="code-body" data-code-part={part} data-code-variant="" hidden={part !== 1}>
-                <p class="no-code">
-                  {hasCode ? `No solution file for part ${part}.` : "No solution file found for this day."}
-                </p>
-              </div>,
-            ],
-      )
-    }
+            ) : (
+              <span class="file-name" data-code-name={part} hidden={part !== shownPart}>
+                {files[0]?.name ?? `Part ${part}`}
+              </span>
+            ),
+          )
+        }
+      </div>
 
-    <div class="vars" data-vars hidden>
-      <span class="eyebrow">Variables</span>
-      <div class="var-list" data-var-list></div>
+      {
+        parts.flatMap(({ part, files }) =>
+          files.length > 0
+            ? files.map((file) => (
+                <div
+                  class="code-body"
+                  data-code-part={part}
+                  data-code-variant={file.variant ?? ""}
+                  hidden={part !== shownPart || !variantOf(part, file.variant)}
+                >
+                  <Code code={file.source.trimEnd()} lang={file.lang} theme="github-light" />
+                </div>
+              ))
+            : [
+                <div class="code-body" data-code-part={part} data-code-variant="" hidden={part !== shownPart}>
+                  <p class="no-code">
+                    {hasCode ? `No solution file for part ${part}.` : "No solution file found for this day."}
+                  </p>
+                </div>,
+              ],
+        )
+      }
+
+      <div class="vars" data-vars hidden>
+        <span class="eyebrow">Variables</span>
+        <div class="var-list" data-var-list></div>
+      </div>
+    </div>
+
+    <div class="tab-panel review" id={`review-tab-${day.number}`} data-panel="review" hidden={shownTab !== "review"}>
+      {
+        reviews.map(({ part, problem, approaches, ranking }) => (
+          <div class="review-part" data-review-part={part} hidden={part !== shownPart}>
+            <section aria-labelledby={`problem-${day.number}-${part}`}>
+              <h3 id={`problem-${day.number}-${part}`}>The problem</h3>
+              <p class="problem">{problem}</p>
+
+              <h4>How each of us solved it</h4>
+              <ul class="approaches">
+                {approaches.map(({ author, approach }) => (
+                  <li>
+                    <Avatar author={author} size={24} />
+                    <p>
+                      <strong>{author.name}</strong> {approach}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </section>
+
+            <section aria-labelledby={`ranking-${day.number}-${part}`}>
+              <h3 id={`ranking-${day.number}-${part}`}>Ranking</h3>
+              <ol class="ranked">
+                {ranking.map(({ rank, author, score, review }) => (
+                  <li
+                    class:list={{ first: rank === 1, reference: rank === undefined }}
+                    data-review-author={authorSlug(author)}
+                    tabindex="0"
+                    title={`Show ${author.name}'s solution`}
+                  >
+                    <div class="ranked-head">
+                      <span class="place">
+                        {rank === undefined ? (
+                          <span class="ref-badge" title="Reference solution: not ranked">Ref</span>
+                        ) : (
+                          <Place rank={rank} size={26} />
+                        )}
+                      </span>
+                      <Avatar author={author} size={28} />
+                      <strong class="who">
+                        {author.name}
+                        {rank === undefined && <small class="ref-note">Not ranked</small>}
+                      </strong>
+                      <span class="score">
+                        {score.toFixed(1)}
+                        <small>/10</small>
+                      </span>
+                    </div>
+                    <dl class="criteria">
+                      {CRITERIA.map((c) => (
+                        <div>
+                          <dt>{criterionLabel(c, review.language)}</dt>
+                          <dd>
+                            <span class="track" aria-hidden="true">
+                              <span class="fill" style={`width: ${review.scores[c] * 10}%`} />
+                            </span>
+                            <span class="value">{review.scores[c]}</span>
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                    {review.timeMs !== undefined && (
+                      <p class="time">
+                        {formatTime(review.timeMs)} on the real input
+                        {review.language === "java" ? " · Java, warmed-up JVM" : " · TypeScript, Bun"}
+                      </p>
+                    )}
+                    <div class="pros-cons">
+                      <div>
+                        <span class="eyebrow">Pros</span>
+                        <ul class="pros">
+                          {review.pros.map((pro) => (
+                            <li>{pro}</li>
+                          ))}
+                        </ul>
+                      </div>
+                      {review.cons.length > 0 && (
+                        <div>
+                          <span class="eyebrow">Cons</span>
+                          <ul class="cons">
+                            {review.cons.map((con) => (
+                              <li>{con}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          </div>
+        ))
+      }
     </div>
   </aside>
 </section>
 
 <script>
   import { createStageServices, inputs } from "../../container";
+  import { onPageLoad } from "../page-lifecycle";
   import { mountStage } from "../stage-controller";
 
-  for (const root of document.querySelectorAll<HTMLElement>("[data-stage]")) {
-    mountStage(root, { inputs, createStageServices });
-  }
+  onPageLoad((signal) => {
+    for (const root of document.querySelectorAll<HTMLElement>("[data-stage]")) {
+      mountStage(root, { inputs, createStageServices }, signal);
+    }
+  });
 </script>
 
 <style>
@@ -1107,6 +1273,332 @@ const hasCode = parts.some(({ files }) => files.length > 0);
   /* A variable the current line doesn't report: kept, so the list holds still. */
   .var-list :global(span.stale) {
     opacity: 0.45;
+  }
+
+  /* --- panel tabs ----------------------------------------------------------- */
+
+  /* Code / Review on the left, the part switch (shared by both) on the right. */
+  .panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .panel-tabs {
+    display: flex;
+    gap: 4px;
+  }
+
+  .panel-tabs button {
+    min-height: 36px;
+    padding: 0 12px;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--muted);
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .panel-tabs button:hover:not(:disabled) {
+    color: var(--text);
+    background: var(--surface-alt);
+  }
+
+  .panel-tabs button[aria-pressed="true"] {
+    color: var(--accent);
+    background: var(--ink-tint);
+  }
+
+  .panel-tabs button:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+
+  /* Each tab fills the panel's height; its own content scrolls. */
+  .tab-panel {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* --- review tab ----------------------------------------------------------- */
+
+  .review {
+    overflow-y: auto;
+    padding: 16px;
+    font-size: 14px;
+  }
+
+  .review-part {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+
+  .review h3 {
+    margin: 0 0 8px;
+    font-family: var(--font-display);
+    font-size: 17px;
+  }
+
+  .review h4 {
+    margin: 16px 0 8px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .problem {
+    margin: 0;
+    padding: 12px 14px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-alt);
+  }
+
+  .approaches,
+  .ranked,
+  .pros,
+  .cons {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .approaches {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .approaches li {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .approaches p {
+    margin: 0;
+    color: var(--muted);
+  }
+
+  .approaches strong {
+    color: var(--text);
+  }
+
+  .ranked {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .ranked > li {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    container-type: inline-size;
+    cursor: pointer;
+    transition: border-color 0.15s;
+  }
+
+  .ranked > li:hover {
+    border-color: var(--ink-soft);
+  }
+
+  .ranked > li:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .ranked > li.first {
+    border-color: var(--ink-soft);
+    background: var(--ink-tint);
+  }
+
+  /* The reference solution: the bar the team's are measured against. */
+  .ranked > li.reference {
+    border-style: dashed;
+    border-color: var(--ink-soft);
+  }
+
+  .ref-badge {
+    display: inline-grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border: 1px dashed var(--ink-soft);
+    border-radius: 50%;
+    color: var(--muted);
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .ref-note {
+    margin-left: 6px;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 500;
+  }
+
+  /* The solution whose code is shown, e.g. the one a ranking link opened. */
+  .ranked > li[aria-current="true"] {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+    scroll-margin: 16px;
+  }
+
+  .ranked-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .place {
+    flex: none;
+    display: flex;
+    justify-content: center;
+    min-width: 28px;
+  }
+
+  .who {
+    font-size: 15px;
+  }
+
+  .score {
+    margin-left: auto;
+    font-family: var(--font-display);
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .score small {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--faint);
+  }
+
+  /* One bar per criterion: a single hue, the value written next to it.
+     Four criteria, so 1, 2 or 4 columns (never 3 + 1), picked by the
+     card's own width. */
+  .criteria {
+    margin: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 16px;
+    font-size: 12px;
+  }
+
+  @container (max-width: 22rem) {
+    .criteria {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @container (min-width: 46rem) {
+    .criteria {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+
+  .criteria div {
+    display: grid;
+    grid-template-columns: 6.5rem minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+  }
+
+  .criteria dt {
+    color: var(--muted);
+  }
+
+  .criteria dd {
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .criteria .track {
+    flex: 1;
+    height: 5px;
+    border-radius: 3px;
+    background: var(--surface-alt);
+    overflow: hidden;
+  }
+
+  .first .criteria .track {
+    background: var(--surface);
+  }
+
+  .criteria .fill {
+    display: block;
+    height: 100%;
+    border-radius: 3px;
+    background: var(--accent);
+  }
+
+  .criteria .value {
+    width: 1.4em;
+    text-align: right;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .time {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--faint);
+  }
+
+  .pros-cons {
+    display: grid;
+    gap: 10px;
+  }
+
+  .pros,
+  .cons {
+    margin-top: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .pros li,
+  .cons li {
+    position: relative;
+    padding-left: 18px;
+  }
+
+  .pros li::before,
+  .cons li::before {
+    position: absolute;
+    left: 2px;
+    font-weight: 700;
+  }
+
+  .pros li::before {
+    content: "+";
+    color: var(--accent);
+  }
+
+  .cons li::before {
+    content: "−";
+    color: var(--muted);
   }
 
   /* --- narrower screens ----------------------------------------------------- */

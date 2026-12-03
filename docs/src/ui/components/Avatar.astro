@@ -1,0 +1,44 @@
+---
+import { avatarUrl, type Author } from "../../domain/author";
+
+interface Props {
+  author: Author;
+  /** Diameter in CSS pixels. */
+  size?: number;
+}
+
+const { author, size = 28 } = Astro.props;
+const src = avatarUrl(author, size * 2);
+---
+
+<span class="avatar" style={`--size: ${size}px`} aria-hidden="true">
+  {author.name.charAt(0)}
+  {src && <img src={src} alt="" width={size} height={size} loading="lazy" onerror="this.remove()" />}
+</span>
+
+<style>
+  /* The initial shows until the picture loads, or when there is none. */
+  .avatar {
+    position: relative;
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: var(--size);
+    height: var(--size);
+    overflow: hidden;
+    border-radius: 50%;
+    background: var(--surface-alt);
+    color: var(--muted);
+    font-family: var(--font-display);
+    font-size: calc(var(--size) * 0.42);
+    font-weight: 600;
+  }
+
+  img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+</style>

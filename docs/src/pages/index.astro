@@ -1,9 +1,12 @@
 ---
 import { starsFor } from "../application/stars";
+import { winnersFor } from "../application/winners";
 import { catalog, solutions } from "../container";
 import DayPreview from "../ui/components/DayPreview.astro";
 import Progress from "../ui/components/Progress.astro";
+import RankingPreview from "../ui/components/RankingPreview.astro";
 import Layout from "../ui/layouts/Layout.astro";
+import { reviewedParts, standings } from "../domain/review";
 
 const stars = new Map(
   await Promise.all(catalog.days.map(async (day) => [day.number, await starsFor(solutions, day.number)] as const)),
@@ -12,6 +15,11 @@ const stars = new Map(
 // The most recent day, preferring one that has something to watch.
 const latest = [...catalog.days].reverse();
 const featured = latest.find((day) => day.hasVisualization) ?? latest[0];
+
+// Who won each part of it: the preview plays their solutions.
+const winners = featured ? await winnersFor(solutions, featured) : [];
+
+const ranking = standings(reviewedParts(catalog.days));
 ---
 
 <Layout>
@@ -20,7 +28,10 @@ const featured = latest.find((day) => day.hasVisualization) ?? latest[0];
 
     <Progress slots={catalog.calendar()} stars={stars} />
 
-    {featured && <DayPreview day={featured} stars={stars.get(featured.number) ?? 0} />}
+    <div class="row">
+      {featured && <DayPreview day={featured} stars={stars.get(featured.number) ?? 0} winners={winners} />}
+      {ranking.length > 0 && <RankingPreview standings={ranking} />}
+    </div>
   </div>
 </Layout>
 
@@ -40,6 +51,43 @@ const featured = latest.find((day) => day.hasVisualization) ?? latest[0];
     font-family: var(--font-display);
     font-size: 26px;
     line-height: 1.2;
+  }
+
+  /* The latest day and, on its right, the general ranking: together they take
+     the height the page leaves, so a desktop screen never has to scroll. */
+  .row {
+    flex: 1 1 0;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 17rem;
+    gap: 16px;
+  }
+
+  /* Stacked, each takes its natural height and the page scrolls instead. */
+  @media (max-width: 1100px) {
+    .row {
+      flex: none;
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  /* Short desktop windows (a 768px laptop screen minus the browser's bars):
+     the heading is only read out, and the spacing tightens, so the latest
+     day's puzzle text keeps its room. */
+  @media (min-width: 1101px) and (max-height: 740px) {
+    .home {
+      padding: 16px 24px;
+      gap: 12px;
+    }
+
+    h1 {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
   }
 
   @media (max-width: 760px) {

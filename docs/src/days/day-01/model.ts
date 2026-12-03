@@ -2,7 +2,7 @@
  * Day 1 solution, kept step by step so the visualization can replay it:
  * count how often each number appears, sort the counts and multiply the
  * first three values (most frequent for part 1, least frequent for part 2).
- * Mirrors `day-1/day1.ts` and `day-1/day1-2.ts`.
+ * Mirrors `day-1/day1-1-aleix.ts` and `day-1/day1-2-aleix.ts`.
  */
 import type { Part } from "../../domain/day";
 

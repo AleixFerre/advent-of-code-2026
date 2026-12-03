@@ -3,28 +3,36 @@
  * every `#` of the grid is tried as the corner of a square of every size
  * (part 1, sides along the grid) or of every size and tilt (part 2), and the
  * squares whose other three corners are `#` too are counted.
- * Mirrors `day-3/day3.ts` and `day-3/day3-2.ts`.
+ * Mirrors `day-3/day3-1-aleix.ts` and `day-3/day3-2-aleix.ts`.
  *
- * Part 1's alternatives sweep the same way: Arnau's (`day3-alt.ts`) with other
- * names (`n` for `size`, `res` for `total`), Joel's (`day3-alt2.ts`) checking
+ * Part 1's alternatives sweep the same way: Arnau's (`day3-1-arnau.ts`) with other
+ * names (`n` for `size`, `res` for `total`), Joel's (`day3-1-joel.ts`) checking
  * the right corner before the one below, and trying every `#` as the corner,
  * those on the last row or column too (they just have no size to try).
  *
- * Part 2's alternative (`day3-2-alt.ts`) walks the same squares with `n` as
+ * Part 2's alternative (`day3-2-arnau.ts`) walks the same squares with `n` as
  * `size` and `m` as `rotation`, but only tilts one way: `m` goes from 0 up
  * (past `n` if the grid allows) instead of from `-size` to `size - 1`. Every
  * square still has exactly one corner that sees it that way, so the total is
  * the same, but squares are found from other corners. Its bounds also keep
  * every corner on the grid, so it tries exactly the candidates the model keeps.
  *
- * Part 2's second alternative (`day3-2-alt2.ts`) has no sizes or tilts: it
- * takes every `#` as `A` and a `#` after it as `B`, as one side of a square.
- * Turning `AB` by 90° gives the other two corners, `C = B + (-dc, dr)` and
- * `D = A + (-dc, dr)`. So that every square is found once, `A` has to be its
- * first corner in reading order: `B` is below it (`dr > 0`) and not to its
- * right (`dc <= 0`). Its `j` starts at the row after `A`'s and skips `dc > 0`.
- * Its bases are every `#` and its candidates the `B` whose `C` and `D` are on
- * the grid.
+ * Part 2's second alternative (Joel's `day3-2-joel.java`) has no sizes or
+ * tilts: it takes every `#` as `A` and every other `#` as `B`, as one side of
+ * a square. Turning `AB` by 90° gives the other two corners, `C = B + (-dc, dr)`
+ * and `D = A + (-dc, dr)`, looked up in a set of the trees. Each square is
+ * found four times, once from each side, so the answer is `count / 4`. Its
+ * bases are every `#` and its candidates the `B` whose `C` and `D` land on the
+ * grid (the others can't be in the set: the replay skips them).
+ *
+ * The reference solutions (`day3-1-reference.ts`, `day3-2-reference.ts`) work by
+ * pairs too, but only take as `B` the corner next to `A` that sees each square
+ * once: `A` is the square's top corner (the left one of two level ones) and `B`
+ * its neighbour lower down and not to the right. In part 1 that is the tree
+ * straight below `A`, in its column (the loops go column by column, and stop
+ * once `D` would fall off the right edge); in part 2 any later tree in reading order
+ * with `dr > 0` and `dc <= 0`, until `D` would fall off the right edge (then
+ * no later `B` can bring it back, so the loop stops). No dividing by 4.
  *
  * A square is the base point `p` plus two sides: `v = (rotation, size)` and
  * `w = (size, -rotation)`, as (row, col). Its corners are `p`, `p + v`,
@@ -81,12 +89,14 @@ export interface Candidate {
 
 export interface Day3Model {
   part: Part;
-  /** The solution file replayed: "" for the main one, otherwise its variant ("alt", "alt2"). */
+  /** The solution file replayed: "" for the main one, otherwise its variant ("arnau", "joel"). */
   variant: string;
-  /** Part 2's alternative, `day3-2-alt.ts`: `rotation` (its `m`) only goes from 0 up. */
+  /** Part 2's alternative, `day3-2-arnau.ts`: `rotation` (its `m`) only goes from 0 up. */
   alt: boolean;
-  /** Part 2's second alternative, `day3-2-alt2.ts`: pairs of `#` (A, B) as a side. */
+  /** Pairs of `#` (A, B) as a side: Joel's `day3-2-joel.java` and the reference solutions. */
   pairs: boolean;
+  /** Times each square is found: 4 for Joel's pairs (once per side), else 1. */
+  perSquare: number;
   grid: Grid;
   bases: Base[];
   squares: Square[];
@@ -180,7 +190,7 @@ export const checkOrder = (model: Day3Model): readonly number[] =>
     ? PAIRS_CHECK_ORDER
     : model.alt
       ? ALT_CHECK_ORDER
-      : model.part === 1 && model.variant === "alt2"
+      : model.part === 1 && model.variant === "joel"
         ? ALT2_CHECK_ORDER
         : CHECK_ORDER[model.part];
 
@@ -225,59 +235,111 @@ export function candidateAt(model: Day3Model, base: Cell, index: number): Candid
 const onGrid = (grid: Grid, c: Cell) => c.row >= 0 && c.row < grid.rows && c.col >= 0 && c.col < grid.cols;
 
 /**
- * `day3-2-alt2.ts`: every pair of `#` (A, B) with `B` below `A` and not to
- * its right, kept when `C` and `D` are on the grid.
+ * Which `B` a pairs solution tries for `A` (both indices into `grid.points`,
+ * in reading order); "stop" ends `A`'s loop.
+ *
+ * - Joel's `day3-2-joel.java`: every other `#`. Every square is found 4 times.
+ * - The reference's part 1: the `#` below `A` in its column.
+ * - The reference's part 2: the later `#` lower down and not to the right, until `D` is off the grid.
  */
-function solvePairs(grid: Grid): Day3Model {
+type PairRule = (a: Cell, b: Cell, i: number, j: number, grid: Grid) => boolean | "stop";
+
+const PAIR_RULES = {
+  "2:joel": (_a, _b, i, j) => i !== j,
+  "1:reference": (a, b, _i, _j, grid) => {
+    if (b.col !== a.col || b.row <= a.row) return false;
+    // `if (a.col + side >= forest.cols) break;`
+    return a.col + (b.row - a.row) >= grid.cols ? "stop" : true;
+  },
+  "2:reference": (a, b, i, j, grid) => {
+    if (j <= i) return false;
+    const dr = b.row - a.row;
+    if (a.col + dr >= grid.cols) return "stop";
+    return dr > 0 && b.col <= a.col;
+  },
+} satisfies Record<string, PairRule>;
+
+const pairRuleOf = (part: Part, variant: string): PairRule | undefined =>
+  (PAIR_RULES as Record<string, PairRule>)[`${part}:${variant}`];
+
+/**
+ * The points' indices column by column, in the order `Map.groupBy` gives:
+ * columns as their first `#` comes in reading order, each top to bottom.
+ */
+function byColumn(points: Cell[]): number[] {
+  const columns = new Map<number, number[]>();
+  points.forEach((point, i) => {
+    const column = columns.get(point.col);
+    if (column) column.push(i);
+    else columns.set(point.col, [i]);
+  });
+  return [...columns.values()].flat();
+}
+
+/**
+ * A pairs solution: the `(A, B)` its rule tries, kept when `C` and `D` are on
+ * the grid. Every `#` is an `A`, in reading order, or column by column for
+ * the reference's part 1.
+ */
+function solvePairs(grid: Grid, part: Part, variant: string, rule: PairRule): Day3Model {
   const { points } = grid;
   const bases: Base[] = [];
   const squares: Square[] = [];
   const partnerStart = new Int32Array(points.length + 1);
   const partners: number[] = [];
+  const order = part === 1 && variant === "reference" ? byColumn(points) : points.map((_, i) => i);
 
-  points.forEach((a, i) => {
+  order.forEach((i, k) => {
+    const a = points[i]!;
     const base: Base = { ...a, candidates: 0, firstSquare: squares.length, squareCount: 0 };
     bases.push(base);
-    partnerStart[i] = partners.length;
-    points.forEach((b, j) => {
-      // `j` starts at the row after A's; `dc > 0` is skipped.
-      if (b.row <= a.row || b.col > a.col) return;
+    partnerStart[k] = partners.length;
+    for (let j = 0; j < points.length; j++) {
+      const b = points[j]!;
+      const tried = rule(a, b, i, j, grid);
+      if (tried === "stop") break;
+      if (!tried) continue;
       const corners = pairCorners(a, b);
       const [, , c, d] = corners;
-      if (!onGrid(grid, c) || !onGrid(grid, d)) return;
+      if (!onGrid(grid, c) || !onGrid(grid, d)) continue;
       if (isPoint(grid, c.row, c.col) && isPoint(grid, d.row, d.col)) {
-        squares.push({ base: i, size: b.col - a.col, rotation: b.row - a.row, candidate: base.candidates, corners });
+        squares.push({ base: k, size: b.col - a.col, rotation: b.row - a.row, candidate: base.candidates, corners });
         base.squareCount++;
       }
       partners.push(j);
       base.candidates++;
-    });
+    }
   });
   partnerStart[points.length] = partners.length;
 
+  // Joel's `return count / 4;`
+  const perSquare = variant === "joel" ? 4 : 1;
   return {
-    part: 2,
-    variant: "alt2",
+    part,
+    variant,
     alt: false,
     pairs: true,
+    perSquare,
     grid,
     bases,
     squares,
     partners: Int32Array.from(partners),
     partnerStart,
-    total: squares.length,
+    total: squares.length / perSquare,
   };
 }
 
 /**
- * `variant` picks an alternative solution of the part: "alt" is `day3-alt.ts`
- * or `day3-2-alt.ts`, "alt2" `day3-alt2.ts` or `day3-2-alt2.ts`.
+ * `variant` picks an alternative solution of the part: "arnau" is `day3-1-arnau.ts`
+ * or `day3-2-arnau.ts`, "joel" `day3-1-joel.ts` or `day3-2-joel.ts`, "reference"
+ * `day3-1-reference.ts` or `day3-2-reference.ts`.
  */
 export function solve(grid: Grid, part: Part, variant = ""): Day3Model {
-  if (part === 2 && variant === "alt2") return solvePairs(grid);
-  const alt = part === 2 && variant === "alt";
+  const rule = pairRuleOf(part, variant);
+  if (rule) return solvePairs(grid, part, variant, rule);
+  const alt = part === 2 && variant === "arnau";
   // Joel's part 1 loops over every cell, last row and column included.
-  const everyPoint = part === 1 && variant === "alt2";
+  const everyPoint = part === 1 && variant === "joel";
   const bases: Base[] = [];
   const squares: Square[] = [];
 
@@ -301,5 +363,5 @@ export function solve(grid: Grid, part: Part, variant = ""): Day3Model {
     }
   }
 
-  return { part, variant, alt, pairs: false, grid, bases, squares, total: squares.length };
+  return { part, variant, alt, pairs: false, perSquare: 1, grid, bases, squares, total: squares.length };
 }

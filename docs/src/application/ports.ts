@@ -23,11 +23,16 @@ export interface DayRepository {
   loadGenerator(day: number): Promise<InputGenerator | undefined>;
 }
 
+/** The languages the solutions are written in. */
+export type SolutionLanguage = "ts" | "java";
+
 /** A part's solution source file, shown next to the canvas. */
 export interface SolutionFile {
-  /** File name, e.g. "day1.ts". */
+  /** File name, e.g. "day1-1-aleix.ts". */
   name: string;
-  /** Alternative solutions only: the name after the part, e.g. "alt" for "day2-2-alt.ts". */
+  /** Language of `source`, for its highlighting. */
+  lang: SolutionLanguage;
+  /** Alternative solutions only: the name after the part, e.g. "arnau" for "day2-2-arnau.ts". */
   variant?: string;
   /** Who wrote it: whoever its credits line names, else the repo owner. */
   author: Author;

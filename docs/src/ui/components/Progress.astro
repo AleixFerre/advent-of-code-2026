@@ -2,6 +2,7 @@
 import { TOTAL_DAYS, type CalendarSlot } from "../../domain/calendar";
 import { PARTS } from "../../domain/day";
 import { dayUrl } from "../routes";
+import Star from "./Star.astro";
 
 interface Props {
   slots: CalendarSlot[];
@@ -20,7 +21,7 @@ const starLabel = (n: number) => `${n} star${n === 1 ? "" : "s"}`;
 <section class="progress" aria-label="Progress" data-progress>
   <div class="stats">
     <div class="stat">
-      <span class="value"><span class="star" aria-hidden="true">★</span>{totalStars}<small>/{maxStars}</small></span>
+      <span class="value"><Star class="star" />{totalStars}<small>/{maxStars}</small></span>
       <span class="label">Stars</span>
     </div>
     <div class="stat">
@@ -61,6 +62,7 @@ const starLabel = (n: number) => `${n} star${n === 1 ? "" : "s"}`;
 
 <script>
   import { isUnlocked, nextUnlock, unlockTime } from "../../domain/calendar";
+  import { onPageLoad } from "../page-lifecycle";
 
   const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -72,33 +74,36 @@ const starLabel = (n: number) => `${n} star${n === 1 ? "" : "s"}`;
     return days > 0 ? `${days}d ${clock}` : clock;
   }
 
-  for (const root of document.querySelectorAll<HTMLElement>("[data-progress]")) {
-    const next = root.querySelector<HTMLElement>("[data-next]")!;
-    const value = root.querySelector<HTMLElement>("[data-countdown]")!;
-    const label = root.querySelector<HTMLElement>("[data-next-label]")!;
-    const pending = [...root.querySelectorAll<HTMLElement>("li:not([data-state='solved'])")];
+  onPageLoad((signal) => {
+    for (const root of document.querySelectorAll<HTMLElement>("[data-progress]")) {
+      const next = root.querySelector<HTMLElement>("[data-next]")!;
+      const value = root.querySelector<HTMLElement>("[data-countdown]")!;
+      const label = root.querySelector<HTMLElement>("[data-next-label]")!;
+      const pending = [...root.querySelectorAll<HTMLElement>("li:not([data-state='solved'])")];
 
-    // Unsolved days are rendered locked; whether they're out yet depends on the viewer's clock.
-    const update = () => {
-      const now = new Date();
-      for (const li of pending) {
-        const day = Number(li.dataset.day);
-        const open = isUnlocked(day, now);
-        li.dataset.state = open ? "open" : "locked";
-        li.querySelector<HTMLElement>("[data-cell]")!.title = open ? `Day ${day} · out now` : `Day ${day} · locked`;
-        li.querySelector<HTMLElement>("[data-sr]")!.textContent = `Day ${day}, ${open ? "out, not solved yet" : "locked"}`;
-      }
+      // Unsolved days are rendered locked; whether they're out yet depends on the viewer's clock.
+      const update = () => {
+        const now = new Date();
+        for (const li of pending) {
+          const day = Number(li.dataset.day);
+          const open = isUnlocked(day, now);
+          li.dataset.state = open ? "open" : "locked";
+          li.querySelector<HTMLElement>("[data-cell]")!.title = open ? `Day ${day} · out now` : `Day ${day} · locked`;
+          li.querySelector<HTMLElement>("[data-sr]")!.textContent = `Day ${day}, ${open ? "out, not solved yet" : "locked"}`;
+        }
 
-      const day = nextUnlock(now);
-      next.hidden = day === undefined;
-      if (day === undefined) return;
-      value.textContent = countdown(unlockTime(day).getTime() - now.getTime());
-      label.textContent = `Until Day ${day} unlocks`;
-    };
+        const day = nextUnlock(now);
+        next.hidden = day === undefined;
+        if (day === undefined) return;
+        value.textContent = countdown(unlockTime(day).getTime() - now.getTime());
+        label.textContent = `Until Day ${day} unlocks`;
+      };
 
-    update();
-    setInterval(update, 1000);
-  }
+      update();
+      const timer = setInterval(update, 1000);
+      signal.addEventListener("abort", () => clearInterval(timer), { once: true });
+    }
+  });
 </script>
 
 <style>

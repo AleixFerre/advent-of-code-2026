@@ -8,9 +8,11 @@ import { MAX_SPEED, MIN_SPEED, type Playback, type PlaybackState } from "../appl
 import type { SoundPlayer, StatusReporter } from "../application/ports";
 import type { VisualizationRunner } from "../application/visualization-runner";
 import type { Part } from "../domain/day";
+import { PANEL_TABS, type PanelTab } from "../domain/day-view";
 import { randomInput } from "../domain/input";
 import { newSeed, parseSeed, type Seed } from "../domain/random";
 import { availableOptions, defaultOptions, usesInput, type OfferedOption } from "../domain/visualization";
+import { dayUrl } from "./routes";
 
 export interface StageDeps {
   inputs: InputService;
@@ -102,7 +104,7 @@ function renderSegments(container: HTMLElement, state: PlaybackState) {
 }
 
 /** Wires play/pause, chapter jumps, the chaptered seek bar and the (log-scale) speed slider. */
-function bindTransport(root: HTMLElement, playback: Playback) {
+function bindTransport(root: HTMLElement, playback: Playback, signal: AbortSignal) {
   const chaptersEl = root.querySelector<HTMLElement>("[data-chapters]")!;
   const segmentsEl = root.querySelector<HTMLElement>("[data-segments]")!;
   const thumb = root.querySelector<HTMLElement>("[data-thumb]")!;
@@ -159,11 +161,15 @@ function bindTransport(root: HTMLElement, playback: Playback) {
   speed.addEventListener("input", () => playback.setSpeed(2 ** Number(speed.value)));
   auto.addEventListener("change", () => playback.setAutoSpeed(auto.checked));
 
-  document.addEventListener("keydown", (event) => {
-    if (event.key !== " " || isTyping(event.target) || !playback.state().loaded) return;
-    event.preventDefault();
-    playback.toggle();
-  });
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key !== " " || isTyping(event.target) || !playback.state().loaded) return;
+      event.preventDefault();
+      playback.toggle();
+    },
+    { signal },
+  );
 
   let segmentsKey = "";
   let spans: { start: number; end: number }[] = [];
@@ -360,7 +366,7 @@ const DEFAULT_VOLUME = 0.6;
  * Until the browser allows audio (a fresh load needs a click or key press),
  * the button pulses as a hint; the gesture that turns sound on never mutes.
  */
-function bindVolume(root: HTMLElement, sound: SoundPlayer) {
+function bindVolume(root: HTMLElement, sound: SoundPlayer, signal: AbortSignal) {
   const button = root.querySelector<HTMLButtonElement>("[data-mute]")!;
   const slider = root.querySelector<HTMLInputElement>("[data-volume]")!;
   let volume = DEFAULT_VOLUME;
@@ -429,11 +435,15 @@ function bindVolume(root: HTMLElement, sound: SoundPlayer) {
   });
   // A coin on release, to hear the new level.
   slider.addEventListener("change", () => sound.play("coin", { gain: 0.8 }));
-  document.addEventListener("keydown", (event) => {
-    if (event.key.toLowerCase() !== "m" || event.ctrlKey || event.metaKey || event.altKey) return;
-    if (isTyping(event.target)) return;
-    toggle();
-  });
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key.toLowerCase() !== "m" || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (isTyping(event.target)) return;
+      toggle();
+    },
+    { signal },
+  );
   apply(false);
 }
 
@@ -521,6 +531,63 @@ function bindSplitter(root: HTMLElement) {
   });
 }
 
+const PANEL_TAB_KEY = "aoc:panel-tab";
+
+const isPanelTab = (name: string | null | undefined): name is PanelTab => PANEL_TABS.includes(name as PanelTab);
+
+/**
+ * Switches the side panel between the code (with its variables) and the
+ * review of the part. The tab picked is remembered across days, unless the
+ * page's address names one. Returns the tab shown; `onPick` hears the clicks.
+ */
+function bindPanelTabs(root: HTMLElement, onPick: () => void): () => PanelTab {
+  const tabs = [...root.querySelectorAll<HTMLButtonElement>("[data-panel-tab]")];
+  const panels = [...root.querySelectorAll<HTMLElement>("[data-panel]")];
+  let current: PanelTab = tabs.find((t) => t.getAttribute("aria-pressed") === "true")?.dataset.panelTab === "review" ? "review" : "code";
+
+  const show = (name: string | null, remember = true) => {
+    const tab = tabs.find((t) => t.dataset.panelTab === name && !t.disabled);
+    if (!tab || !isPanelTab(name)) return;
+    current = name;
+    for (const t of tabs) t.setAttribute("aria-pressed", String(t === tab));
+    for (const panel of panels) panel.hidden = panel.dataset.panel !== name;
+    if (!remember) return;
+    try {
+      localStorage.setItem(PANEL_TAB_KEY, name);
+    } catch {
+      /* storage unavailable: the tab just won't be remembered */
+    }
+  };
+
+  for (const tab of tabs) {
+    tab.addEventListener("click", () => {
+      show(tab.dataset.panelTab!);
+      onPick();
+    });
+  }
+
+  if (!isPanelTab(root.dataset.viewTab)) {
+    try {
+      show(localStorage.getItem(PANEL_TAB_KEY), false);
+    } catch {
+      /* storage unavailable */
+    }
+  }
+  return () => current;
+}
+
+/**
+ * Scrolls the review panel (and only it, like `revealLine`) so `entry` is at
+ * its top; the first one brings its section's heading along.
+ */
+function revealReview(entry: HTMLElement) {
+  const panel = entry.closest<HTMLElement>("[data-panel]");
+  if (!panel || panel.hidden) return;
+  const target = (!entry.previousElementSibling && entry.closest<HTMLElement>("section")) || entry;
+  const top = target.getBoundingClientRect().top - panel.getBoundingClientRect().top + panel.scrollTop;
+  panel.scrollTo({ top: Math.max(0, top - 16) });
+}
+
 /**
  * Binds the dice button that swaps the random input for a new one. Returns
  * `show(seed)`: shows the button with `seed` and mirrors it in the URL's
@@ -544,7 +611,11 @@ function bindReroll(root: HTMLElement, reroll: () => void): (seed: Seed | undefi
   };
 }
 
-export async function mountStage(root: HTMLElement, { inputs, createStageServices }: StageDeps) {
+/**
+ * Mounts the stage in `root`. Aborting `signal` (the page is left) stops the
+ * run and drops the listeners it put on the document and the window.
+ */
+export async function mountStage(root: HTMLElement, { inputs, createStageServices }: StageDeps, signal: AbortSignal) {
   bindSplitter(root);
   const day = Number(root.dataset.day);
   const canvas = root.querySelector<HTMLCanvasElement>("canvas")!;
@@ -556,13 +627,21 @@ export async function mountStage(root: HTMLElement, { inputs, createStageService
   const { runner, playback, sound } = await createStageServices(day, canvas, (text) => {
     if (statusEl.textContent !== text) statusEl.textContent = text;
   });
-  let part: Part = 1;
+  if (signal.aborted) return runner.stop();
+  signal.addEventListener("abort", () => runner.stop(), { once: true });
+  // The page's address picks the part, the solution and the panel tab it opens on (see `domain/day-view.ts`).
+  let part: Part = root.dataset.viewPart === "2" ? 2 : 1;
   /** The solution tab picked in each part ("" is the main file). */
   const variants: Record<Part, string> = { 1: "", 2: "" };
+  variants[part] = root.dataset.viewVariant ?? "";
+  /** Whose solution was picked in each part, by the address or a click: named in the address and marked in the review. */
+  const authors: Record<Part, string | undefined> = { 1: undefined, 2: undefined };
+  authors[part] = root.dataset.viewAuthor;
 
   // The random input comes from a seed kept in the URL while it's in use, so
   // a link replays the same input. A link with a seed opens on that input.
   const generator = await inputs.generator(day);
+  if (signal.aborted) return;
   const urlSeed = parseSeed(new URLSearchParams(location.search).get("seed"));
   let seed: Seed = urlSeed ?? newSeed(Math.random);
   let random = generator && randomInput(generator, seed);
@@ -590,25 +669,68 @@ export async function mountStage(root: HTMLElement, { inputs, createStageService
   });
 
   renderOptions(optionsEl, offered, options, run);
-  bindTransport(root, playback);
-  bindVolume(root, sound);
+  bindTransport(root, playback, signal);
+  bindVolume(root, sound, signal);
   bindCode(root, playback, () => ({ part, variant: variants[part] }));
 
-  /** Shows the current part's authors and only the code of the solution picked in it. */
+  /** Shows the current part's authors, only the code of the solution picked in it, and the part's review. */
   const showCode = () => {
+    for (const el of root.querySelectorAll<HTMLElement>("[data-review-author]")) {
+      const current = el.dataset.reviewAuthor === authors[part] && el.closest<HTMLElement>("[data-review-part]")?.dataset.reviewPart === String(part);
+      if (current) el.setAttribute("aria-current", "true");
+      else el.removeAttribute("aria-current");
+    }
     for (const el of root.querySelectorAll<HTMLElement>("[data-code-name]")) {
       el.hidden = el.dataset.codeName !== String(part);
     }
     for (const el of root.querySelectorAll<HTMLElement>("[data-code-part]")) {
       el.hidden = el.dataset.codePart !== String(part) || el.dataset.codeVariant !== variants[part];
     }
+    for (const el of root.querySelectorAll<HTMLElement>("[data-review-part]")) {
+      el.hidden = el.dataset.reviewPart !== String(part);
+    }
+  };
+
+  /** Mirrors the part, the solution picked and the panel tab in the address, so a link reopens them. */
+  const showAddress = () => {
+    const path = dayUrl(day, { part, ...(authors[part] ? { author: authors[part] } : {}), tab: panelTab() });
+    if (path !== location.pathname) history.replaceState(history.state, "", path + location.search + location.hash);
+  };
+
+  const panelTab = bindPanelTabs(root, showAddress);
+  showCode();
+  // A link to someone's review opens on it.
+  if (authors[part] && panelTab() === "review") {
+    const entry = root.querySelector<HTMLElement>(`[data-review-part="${part}"] [aria-current="true"]`);
+    if (entry) revealReview(entry);
+  }
+
+  /** A part's solution avatars, in the code panel's order (the main one first). */
+  const solutionTabs = (p: Part) => [...root.querySelectorAll<HTMLButtonElement>(`[data-code-name="${p}"] [data-variant]`)];
+  const pressed = (tabs: HTMLButtonElement[]) => tabs.find((t) => t.getAttribute("aria-pressed") === "true");
+
+  /** Switching parts keeps showing whose solution was picked, if they solved the other part too. */
+  const followAuthor = (from: Part, to: Part) => {
+    const author = pressed(solutionTabs(from))?.dataset.author;
+    const tabs = solutionTabs(to);
+    const current = pressed(tabs);
+    if (!author || current?.dataset.author === author) return;
+    const tab = tabs.find((t) => t.dataset.author === author);
+    if (!tab) return;
+    variants[to] = tab.dataset.variant ?? "";
+    // The main solution needs no name in the address, unless it was named in the part left.
+    authors[to] = authors[from] ?? (tab === tabs[0] ? undefined : author);
+    for (const t of tabs) t.setAttribute("aria-pressed", String(t === tab));
   };
 
   for (const button of partButtons) {
     button.addEventListener("click", () => {
+      const from = part;
       part = Number(button.dataset.part) as Part;
+      if (part !== from) followAuthor(from, part);
       for (const b of partButtons) b.setAttribute("aria-pressed", String(b === button));
       showCode();
+      showAddress();
       run();
     });
   }
@@ -619,13 +741,38 @@ export async function mountStage(root: HTMLElement, { inputs, createStageService
     for (const tab of tabs) {
       tab.addEventListener("click", () => {
         const variant = tab.dataset.variant ?? "";
-        if (variant === variants[part]) return;
+        const changed = variant !== variants[part];
         variants[part] = variant;
+        authors[part] = tab.dataset.author;
         for (const t of tabs) t.setAttribute("aria-pressed", String(t === tab));
         showCode();
-        run();
+        showAddress();
+        // Picking the solution already shown only names it in the address.
+        if (changed) run();
       });
     }
+  }
+
+  // Picking someone in the review's ranking picks their solution, as their avatar does.
+  for (const entry of root.querySelectorAll<HTMLElement>("[data-review-author]")) {
+    const pick = () => {
+      const reviewPart = entry.closest<HTMLElement>("[data-review-part]")?.dataset.reviewPart;
+      const tabs = [...root.querySelectorAll<HTMLButtonElement>(`[data-code-name="${reviewPart}"] [data-variant]`)].filter(
+        (t) => t.dataset.author === entry.dataset.reviewAuthor,
+      );
+      // Keep the author's solution already shown, if they have more than one.
+      (tabs.find((t) => t.getAttribute("aria-pressed") === "true") ?? tabs[0])?.click();
+    };
+    entry.addEventListener("click", () => {
+      // Selecting text in the review isn't a pick.
+      if (!getSelection()?.isCollapsed) return;
+      pick();
+    });
+    entry.addEventListener("keydown", (event) => {
+      if (event.target !== entry || (event.key !== "Enter" && event.key !== " ")) return;
+      event.preventDefault();
+      pick();
+    });
   }
 
   runButton.addEventListener("click", run);
@@ -634,7 +781,7 @@ export async function mountStage(root: HTMLElement, { inputs, createStageService
   // canvas right away (before the next paint, so it never shows stretched)
   // and let the run adapt without going back to the start.
   let lastSize = "";
-  new ResizeObserver(() => {
+  const sizes = new ResizeObserver(() => {
     const { width, height } = canvas.getBoundingClientRect();
     const size = `${Math.round(width)}x${Math.round(height)}`;
     if (size === lastSize) return;
@@ -642,7 +789,9 @@ export async function mountStage(root: HTMLElement, { inputs, createStageService
     lastSize = size;
     if (first) run();
     else runner.resize();
-  }).observe(canvas);
+  });
+  sizes.observe(canvas);
+  signal.addEventListener("abort", () => sizes.disconnect(), { once: true });
 
-  window.addEventListener("pagehide", () => runner.stop());
+  window.addEventListener("pagehide", () => runner.stop(), { signal });
 }

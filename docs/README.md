@@ -47,7 +47,7 @@ src/
 │  ├─ layouts/                   # Layout
 │  ├─ stage-controller.ts        # DOM wiring of the stage (no business rules)
 │  └─ routes.ts                  # base-aware URLs
-├─ pages/                        # Astro routes: index + /day/[day]/ + /og/day/[day].png
+├─ pages/                        # Astro routes: index + /ranking/ + /day/[day]/[...view]/ (part, author, code|review) + /og/day/[day].png
 └─ days/
    └─ day-XX/
       ├─ meta.ts                 # required: registers the day in the selector
@@ -176,7 +176,11 @@ Each select keeps the width of its widest choice, so switching never shifts the 
 
 ## Link previews
 
-Each day page has its own Open Graph image, `/og/day/N.png` (1200×630): a frame styled like the site, with the day number, its stars and a **capture of the day's visualization** in a card. The home page keeps the site-wide `public/og-image.png`.
+Each day page has its own Open Graph image, `/og/day/N.png` (1200×630): a frame styled like the site, with the day number, its stars and a **capture of the day's visualization** in a card. The home page uses `public/og-image.png`, made by a script and committed; render it again after changing the site's title or year:
+
+```sh
+bun run og:home
+```
 
 The capture is `src/days/day-XX/og-capture.png` (just the canvas; the number and frame are added at build time), committed, so builds (and CI) need no browser. Take it again whenever a visualization changes:
 

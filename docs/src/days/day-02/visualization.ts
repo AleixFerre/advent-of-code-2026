@@ -10,7 +10,7 @@
  * row by row: the needle laps once for the colour's `amount × 6` and jumps to
  * the next colour, which saves `6 − d` (the jump is that colour's first move).
  *
- * Part 2's alternative (`day2-2-alt.ts`) counts the same way, then looks
+ * Part 2's alternative (`day2-2-arnau.ts`) counts the same way, then looks
  * clockwise from o for the first colour that appears (the empty ones are its
  * `edgecase`) and sums `(n − 1) × 6 + 1 + edgecase`: the needle laps for all
  * moves but one and ends `1 + edgecase` sectors past red.
@@ -1200,7 +1200,9 @@ function drawEdgeCaption(scene: Scene, t: number) {
   const skipped = end.missing.length > 0 ? `${end.missing.join(" and ")} empty, skipped` : "Nothing skipped";
   const lines = [
     "The best order ends on the first color after r that is in the input (o, else y, else g…).",
-    "The empty colors before it are skipped: the code calls how many it skips edgecase.",
+    model.variant === "reference"
+      ? "The code kept it as lowest while reading the program: the smallest color after r in it."
+      : "The empty colors before it are skipped: the code calls how many it skips edgecase.",
     done ? `${skipped}: it ends on ${COLORS[end.color]}, 1 + ${alt.edgecase} = ${end.sectors} sector${plural} after r.` : "",
   ];
   const font = fitFont(scene, lines, width - 2 * PAD, 12);
@@ -1245,7 +1247,7 @@ function drawCountTable(scene: Scene, t: number, picked: number) {
   ctx.textBaseline = "middle";
   ctx.textAlign = "left";
   ctx.fillText("leterCount", cols.block, g.head);
-  ctx.fillText("colors after r (edgecase)", cols.jump, g.head);
+  ctx.fillText(model.variant === "reference" ? "colors after r (lowest)" : "colors after r (edgecase)", cols.jump, g.head);
 
   const barX = cols.block + g.rowH + 8;
   const barW = Math.max(20, cols.jump - barX - 56);
@@ -1795,34 +1797,73 @@ function chapters(model: Day2Model, schedule: Schedule): Chapter[] {
   ];
 }
 
-/** Part 1's loop in `day-2/day2.ts`. */
-function walkTrace(walk: Walk, s: Stream, t: number): Trace {
+/** How a part 1 file names its loop: the lines it runs and its variables. */
+interface WalkCode {
+  start: string;
+  init: string;
+  step: string;
+  added: string;
+  print: string;
+  move: string;
+  current: string;
+  distance: string;
+  sum: string;
+}
+
+/** `day-2/day2-1-aleix.ts`. */
+const WALK_CODE: WalkCode = {
+  start: "const moves",
+  init: "let current: number = 0",
+  step: "const distance = ((move",
+  added: "sum += distance",
+  print: "console.log(sum)",
+  move: "move",
+  current: "current",
+  distance: "distance",
+  sum: "sum",
+};
+
+/** The reference solution, `day-2/day2-1-reference.ts`: the step and the sum are one line. */
+const REFERENCE_WALK_CODE: WalkCode = {
+  start: "const program = parseProgram(",
+  init: "let position = 0",
+  step: "total += stepsBetween(position, colour)",
+  added: "position = colour",
+  print: "console.log(total)",
+  move: "colour",
+  current: "position",
+  distance: "stepsBetween(position, colour)",
+  sum: "total",
+};
+
+/** Part 1's loop. */
+function walkTrace(walk: Walk, s: Stream, t: number, code: WalkCode): Trace {
   const landed = landedBy(s, t);
   if (landed < walk.moves.length && t >= landAt(s, landed) - s.sweep) {
     return {
-      line: "const distance = ((move",
+      line: code.step,
       vars: {
-        move: colorVar(walk.moves[landed]!),
-        current: colorVar(walk.from[landed]!),
-        distance: walk.distance[landed]!,
-        sum: landed > 0 ? walk.sumAfter[landed - 1]! : 0,
+        [code.move]: colorVar(walk.moves[landed]!),
+        [code.current]: colorVar(walk.from[landed]!),
+        [code.distance]: walk.distance[landed]!,
+        [code.sum]: landed > 0 ? walk.sumAfter[landed - 1]! : 0,
       },
     };
   }
-  if (landed === 0) return { line: "let current: number = 0", vars: { current: colorVar(0), sum: 0 } };
+  if (landed === 0) return { line: code.init, vars: { [code.current]: colorVar(0), [code.sum]: 0 } };
   const i = landed - 1;
   return {
-    line: "sum += distance",
+    line: code.added,
     vars: {
-      move: colorVar(walk.moves[i]!),
-      current: colorVar(walk.moves[i]!),
-      distance: walk.distance[i]!,
-      sum: walk.sumAfter[i]!,
+      [code.move]: colorVar(walk.moves[i]!),
+      [code.current]: colorVar(walk.moves[i]!),
+      [code.distance]: walk.distance[i]!,
+      [code.sum]: walk.sumAfter[i]!,
     },
   };
 }
 
-/** Part 2's summing loop over `indexAmount` in `day-2/day2-2.ts`. */
+/** Part 2's summing loop over `indexAmount` in `day-2/day2-2-aleix.ts`. */
 function sumTrace(groups: Group[], schedule: Schedule, t: number): Trace {
   const k = schedule.rows.findLastIndex((times) => t >= times.lapAt);
   if (k < 0) return { line: "let sum: number = 0", vars: { sum: 0 } };
@@ -1838,7 +1879,7 @@ function sumTrace(groups: Group[], schedule: Schedule, t: number): Trace {
   return { line: "sum += ((next[0] - index", vars: { ...base, "next[0]": colorVar(group.next), sum } };
 }
 
-/** `day-2/day2-2-alt.ts`. */
+/** `day-2/day2-2-arnau.ts`. */
 function altTrace(model: Day2Model, schedule: Schedule, t: number): Trace {
   const alt = model.alt!;
   if (t >= schedule.sumStart) {
@@ -1866,19 +1907,56 @@ function altTrace(model: Day2Model, schedule: Schedule, t: number): Trace {
   return { line: probe.empty ? "if (arrCount[i][1] == 0)" : "else break", vars };
 }
 
+/** The lowest colour after red among the first `n` moves; a full lap if none is. */
+function lowestOf(moves: number[], n: number): number {
+  let lowest: number = AMOUNT;
+  for (let i = 0; i < n; i++) {
+    const colour = moves[i]!;
+    if (colour !== 0 && colour < lowest) lowest = colour;
+  }
+  return lowest;
+}
+
 /**
- * Which line of `day-2/day2.ts` (or `day2-2.ts`, `day2-2-alt.ts`) is running
- * at `t`, matched by its text.
+ * The reference solution, `day-2/day2-2-reference.ts`: the same formula as
+ * Arnau's, written as `n × 6 − (6 − lowest)` with `lowest = 1 + edgecase`.
+ * It finds `lowest` while it reads the program, so the trace follows the
+ * count and stays on the answer while the colours after red are looked at.
+ */
+function referenceAltTrace(model: Day2Model, schedule: Schedule, t: number): Trace {
+  const alt = model.alt!;
+  const c = schedule.count!;
+  if (t < schedule.scanStart) {
+    const spawned = spawnedBy(c, t);
+    if (spawned === 0) return { line: "const program = parseProgram(" };
+    const colour = model.input[spawned - 1]!;
+    return {
+      line: "if (colour !== 0 && colour < lowest) lowest = colour",
+      vars: { colour: colorVar(colour), lowest: lowestOf(model.input, spawned) },
+    };
+  }
+  const vars: Record<string, number> = { "program.length": alt.n, lowest: 1 + alt.edgecase };
+  if (t >= schedule.sumStart) vars.answer = model.total;
+  return { line: "console.log(program.length", vars };
+}
+
+/**
+ * Which line of `day-2/day2-1-aleix.ts` (or `day2-2-aleix.ts`, `day2-2-arnau.ts`, the reference
+ * `day2-1-reference.ts` and `day2-2-reference.ts`) is running at `t`, matched by its text.
  */
 function trace(model: Day2Model, schedule: Schedule, t: number): Trace {
-  if (model.alt) return altTrace(model, schedule, t);
-  if (t >= schedule.sumStart) return { line: "console.log(sum)", vars: { sum: model.total } };
+  const reference = model.variant === "reference";
+  if (model.alt) return reference ? referenceAltTrace(model, schedule, t) : altTrace(model, schedule, t);
+  const walkCode = reference ? REFERENCE_WALK_CODE : WALK_CODE;
+  if (t >= schedule.sumStart) {
+    return model.walk ? { line: walkCode.print, vars: { [walkCode.sum]: model.total } } : { line: "console.log(sum)", vars: { sum: model.total } };
+  }
 
   const c = schedule.count;
   if (!c) {
     const s = schedule.walk!;
-    if (t < s.start) return { line: "const moves" };
-    return walkTrace(model.walk!, s, t);
+    if (t < s.start) return { line: walkCode.start };
+    return walkTrace(model.walk!, s, t, walkCode);
   }
 
   if (t < schedule.orderStart) {
@@ -2063,9 +2141,10 @@ export default defineVisualization({
       return;
     }
 
-    // Only part 2's alternative (`day2-2-alt.ts`) is drawn differently: part 1's
-    // (`day2-alt.ts`) turns the same needle, reading each turn from a 6×6 table.
-    const model = solve(moves, part, part === 2 ? variant : undefined);
+    // Only part 2's closed formulas (`day2-2-arnau.ts`, `day2-2-reference.ts`) are
+    // drawn differently: part 1's alternatives turn the same needle (Arnau's
+    // reads each turn from a 6×6 table), only the reference's code trace has its own lines.
+    const model = solve(moves, part, variant);
     if (model.groups?.length === 0) {
       status("No red moves: part 2 has nowhere to start");
       return;

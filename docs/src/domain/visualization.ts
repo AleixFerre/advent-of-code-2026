@@ -24,7 +24,7 @@ export interface VizContext {
   part: Part;
   /**
    * The part's solution shown in the code panel: undefined for the main one
-   * (`day2-2.ts`), or the alternative's name (`day2-2-alt.ts` is "alt").
+   * (`day2-2-aleix.ts`), or the alternative's name (`day2-2-arnau.ts` is "arnau").
    */
   variant?: string;
   /** Aborted whenever the run is replaced (new part, option, Restart...). */

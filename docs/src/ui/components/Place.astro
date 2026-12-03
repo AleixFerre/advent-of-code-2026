@@ -1,0 +1,98 @@
+---
+/**
+ * A place in a ranking: a gold, silver or bronze trophy with the number on
+ * its cup for the podium, the ordinal ("4th") after it.
+ */
+interface Props {
+  /** 1 for the best. */
+  rank: number;
+  /** Height in CSS pixels. */
+  size?: number;
+}
+
+const { rank, size = 24 } = Astro.props;
+const ordinal = `${rank}${rank === 1 ? "st" : rank === 2 ? "nd" : rank === 3 ? "rd" : "th"}`;
+const medal = rank === 1 ? "gold" : rank === 2 ? "silver" : rank === 3 ? "bronze" : undefined;
+---
+
+{
+  medal ? (
+    <svg
+      class:list={["place-trophy", medal]}
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      role="img"
+      aria-label={`${ordinal} place`}
+    >
+      <title>{`${ordinal} place`}</title>
+      <path
+        d="M6.5 5H4.2a1.2 1.2 0 0 0-1.2 1.2v.8a4.5 4.5 0 0 0 4.5 4.5M17.5 5h2.3A1.2 1.2 0 0 1 21 6.2v.8a4.5 4.5 0 0 1-4.5 4.5"
+        fill="none"
+        stroke="var(--edge)"
+        stroke-width="1.8"
+        stroke-linecap="round"
+      />
+      <path d="M5.5 2.5h13v6.5a6.5 6.5 0 0 1-13 0z" fill="var(--body)" stroke="var(--edge)" stroke-width="1" />
+      <path d="M7.5 4.5v4.2a4.5 4.5 0 0 0 1.6 3.4" fill="none" stroke="var(--shine)" stroke-width="1.2" stroke-linecap="round" />
+      <rect x="10.6" y="15.2" width="2.8" height="3" fill="var(--edge)" />
+      <rect x="7" y="18" width="10" height="3.5" rx="1" fill="var(--body)" stroke="var(--edge)" stroke-width="1" />
+      <text x="12" y="11.6" text-anchor="middle" fill="var(--digit)">
+        {rank}
+      </text>
+    </svg>
+  ) : (
+    <span class="place-text" style={`--size: ${size}px`} aria-label={`${ordinal} place`}>
+      {ordinal}
+    </span>
+  )
+}
+
+<style>
+  .place-trophy {
+    flex: none;
+    display: inline-block;
+    vertical-align: middle;
+  }
+
+  .place-trophy text {
+    font-family: var(--font-display);
+    font-size: 8.5px;
+    font-weight: 700;
+  }
+
+  .gold {
+    --body: #f6c02c;
+    --edge: #c98f00;
+    --shine: #fde68a;
+    --digit: #6b4a00;
+  }
+
+  .silver {
+    --body: #d3d7e0;
+    --edge: #8f96a6;
+    --shine: #f3f4f7;
+    --digit: #454b59;
+  }
+
+  .bronze {
+    --body: #df9a5c;
+    --edge: #a5622a;
+    --shine: #f5cfa8;
+    --digit: #5a3112;
+  }
+
+  /* Off the podium: the ordinal, as tall as a trophy would be. */
+  .place-text {
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    min-width: var(--size);
+    height: var(--size);
+    color: var(--muted);
+    font-family: var(--font-display);
+    font-size: calc(var(--size) * 0.5);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+</style>

@@ -5,6 +5,7 @@
  *   src/days/day-XX/meta.ts           -> registers the day (required)
  *   src/days/day-XX/visualization.ts  -> canvas code (optional, lazy-loaded)
  *   src/days/day-XX/generator.ts      -> random input generator (optional, lazy-loaded)
+ *   src/days/day-XX/review.ts         -> the problem and each solution's review (optional)
  *
  * The real inputs (`../day-N/input.txt`) are never read: the site only plays
  * samples and random inputs, so it can't spoil an answer.
@@ -12,6 +13,7 @@
 import type { DayRepository } from "../application/ports";
 import type { DayMeta } from "../domain/day";
 import type { InputGenerator } from "../domain/input";
+import type { DayReview } from "../domain/review";
 import type { DayVisualization } from "../domain/visualization";
 
 const metaModules = import.meta.glob<DayMeta>("../days/day-*/meta.ts", {
@@ -19,6 +21,10 @@ const metaModules = import.meta.glob<DayMeta>("../days/day-*/meta.ts", {
   import: "default",
 });
 const vizLoaders = import.meta.glob<DayVisualization>("../days/day-*/visualization.ts", {
+  import: "default",
+});
+const reviewModules = import.meta.glob<DayReview>("../days/day-*/review.ts", {
+  eager: true,
   import: "default",
 });
 const generatorLoaders = import.meta.glob<InputGenerator>("../days/day-*/generator.ts", {
@@ -38,13 +44,14 @@ function byDay<T>(modules: Record<string, T>): Map<number, T> {
 const metaByDay = byDay(metaModules);
 const vizByDay = byDay(vizLoaders);
 const generatorByDay = byDay(generatorLoaders);
+const reviewByDay = byDay(reviewModules);
 
 export const viteDayRepository: DayRepository = {
   list() {
     return [...metaByDay].map(([number, meta]) => ({
       number,
       meta,
-      assets: { hasVisualization: vizByDay.has(number) },
+      assets: { hasVisualization: vizByDay.has(number), review: reviewByDay.get(number) },
     }));
   },
 
