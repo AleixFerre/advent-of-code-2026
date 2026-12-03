@@ -1,0 +1,946 @@
+/**
+ * Day 3 as a probe sweeping the grid: the loops visit every `#` in reading
+ * order and try it as the corner of a square, one size after another (part 1)
+ * or one size and tilt after another (part 2, so the probe spins as it
+ * grows). A dashed outline is the candidate being checked; when its other
+ * three corners are `#` too, the square locks in. Around it, the bounds of
+ * what is being swept: the pivot's row and column (`i`, `j`), the biggest
+ * square that fits on the grid (where `size` stops) and, in part 2, the
+ * squares at the lowest and highest `rotation` of the current size, with the
+ * fan between them.
+ *
+ * Then the count: an empty total box pops in under the grid, and the squares
+ * light up and fly into it one by one, each adding 1 to the total and
+ * filling the box a little more.
+ *
+ * On the sample every candidate is a step of its own and its corners are
+ * checked one by one, in `makesSquare`'s order, stopping at the first miss
+ * like the `&&` does. On the random input each point's candidates are swept
+ * in one go.
+ *
+ * Candidates with a corner off the grid fail on `undefined` straight away, so
+ * they take no time (see `model.ts`).
+ *
+ * Everything is drawn from the timeline position alone, so it can be scrubbed.
+ * Drawn like a blueprint, as days 1 and 2.
+ *
+ * Sounds like a sonar: every point pings, every square found rings a coin
+ * that climbs with its size; in the count every square that drops into the
+ * box rings a coin a little higher than the last (a continuous glide, not
+ * the pentatonic scale), and the answer is a bass drop and a jackpot.
+ */
+import type { Part } from "../../domain/day";
+import { scaleStep, type SoundCue } from "../../domain/sound";
+import { defineVisualization, type Chapter, type Timeline, type Trace } from "../../domain/visualization";
+import {
+  candidateAt,
+  CHECK_ORDER,
+  cornersOf,
+  isPoint,
+  maxSize,
+  parseGrid,
+  rotationRange,
+  solve,
+  type Cell,
+  type Day3Model,
+} from "./model";
+import sample from "./sample.txt?raw";
+
+type Version = "small" | "full";
+
+interface Pace {
+  /** Seconds (at 1×) per candidate, or for all of a point's candidates with `perPoint`. */
+  step: number;
+  perPoint: boolean;
+  /** Seconds (at 1×) between two points. */
+  gap: number;
+  /** Auto speed after `k` steps (candidates, or points with `perPoint`). */
+  autoSpeed(k: number): number;
+  /** Seconds (at 1×) between two squares taking off for the total box. */
+  countGap: number;
+  /** Seconds (at 1×) a square takes from lighting up to dropping into the box. */
+  countFly: number;
+  /** Auto speed after `k` squares have taken off. */
+  countSpeed(k: number): number;
+}
+
+const SMALL_COUNT = { countGap: 0.9, countFly: 1.5, countSpeed: () => 1 };
+const FULL_COUNT = { countGap: 0.35, countFly: 1.1, countSpeed: (k: number) => 1 + (k / 8) ** 2 };
+
+const PACES: Record<Version, Record<Part, Pace>> = {
+  small: {
+    1: { step: 0.55, perPoint: false, gap: 0.35, autoSpeed: (k) => 1 + k / 10, ...SMALL_COUNT },
+    2: { step: 0.3, perPoint: false, gap: 0.3, autoSpeed: (k) => 1 + k / 10, ...SMALL_COUNT },
+  },
+  // Slow for the first ~12 points (and ~8 squares), then keeps accelerating (capped by the player).
+  full: {
+    1: { step: 0.6, perPoint: true, gap: 0.1, autoSpeed: (k) => 1 + (k / 12) ** 2, ...FULL_COUNT },
+    2: { step: 0.6, perPoint: true, gap: 0.1, autoSpeed: (k) => 1 + (k / 12) ** 2, ...FULL_COUNT },
+  },
+};
+
+/** Real seconds the scan takes to slow down by a factor of e before the answer (256× to 1× in 1 s). */
+const BRAKE = 1 / Math.log(256);
+const brake = (left: number) => 1 + Math.max(0, left) / BRAKE;
+
+const PAD = 16;
+const HUD_Y = 26;
+/** Where the grid starts. */
+const MAIN_TOP = 56;
+/** Biggest cell, so the sample doesn't turn into a few huge dots. */
+const MAX_CELL = 56;
+/** Share of a candidate's step at which each of its three corners is checked. */
+const CHECK_AT = [0.2, 0.4, 0.6] as const;
+/** Share of a candidate's step at which a square locks in. */
+const HIT_AT = 0.75;
+/** Timeline seconds a square stays lit after it is found. */
+const GLOW = 0.6;
+const SCAN_START = 0.8;
+/** Pause between the end of the scan and the count. */
+const REVEAL_LEAD = 0.6;
+/** Seconds (at 1×) the total box takes to pop in, before the first square takes off. */
+const BOX_IN = 0.6;
+/** Share of a square's flight it spends lighting up in place before it moves. */
+const LIFT = 0.25;
+/** Side, in pixels, a square has shrunk to when it drops into the box. */
+const DROP_SIZE = 10;
+/** How high (in pixels) a flying square arcs. */
+const ARC = 40;
+/** Seconds (at 1×) the box bumps after a square drops in. */
+const BUMP = 0.3;
+const BOX_H = 52;
+
+// --- math helpers ------------------------------------------------------------
+
+const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
+const lerp = (a: number, b: number, p: number) => a + (b - a) * p;
+const ease = (p: number) => (p < 0.5 ? 4 * p ** 3 : 1 - (-2 * p + 2) ** 3 / 2);
+const progress = (t: number, start: number, end: number) => clamp((t - start) / (end - start), 0, 1);
+const fmt = (n: number) => n.toLocaleString("en-US");
+
+/** Index of the last element of `sorted` that is `<= value`, or -1. */
+function lastAtOrBefore(sorted: Float64Array, value: number): number {
+  let lo = 0;
+  let hi = sorted.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (sorted[mid]! <= value) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo - 1;
+}
+
+/** Any CSS colour as [r, g, b], using the canvas to normalise it. */
+function rgb(ctx: CanvasRenderingContext2D, color: string): [number, number, number] {
+  ctx.fillStyle = "#000";
+  ctx.fillStyle = color;
+  const c = String(ctx.fillStyle);
+  if (c.startsWith("#")) return [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)) as [number, number, number];
+  const [r = 0, g = 0, b = 0] = c.match(/[\d.]+/g)?.map(Number) ?? [];
+  return [r, g, b];
+}
+
+function mixColor(ctx: CanvasRenderingContext2D, a: string, b: string, p: number) {
+  const ca = rgb(ctx, a);
+  const cb = rgb(ctx, b);
+  return `rgb(${ca.map((v, i) => Math.round(lerp(v, cb[i]!, p))).join(" ")})`;
+}
+
+// --- schedule ------------------------------------------------------------------
+
+interface Schedule {
+  /** When each base point's sweep starts. */
+  starts: Float64Array;
+  /** How long each base point's sweep lasts (0 when it has no candidates). */
+  sweeps: Float64Array;
+  /** Candidates of the bases before each one, for the auto speed. */
+  before: Float64Array;
+  /** When each square is found, in order. */
+  foundAt: Float64Array;
+  scanEnd: number;
+  /** The total box pops in. */
+  revealStart: number;
+  /** The first square takes off; the next ones follow every `countGap`. */
+  launch0: number;
+  countGap: number;
+  countFly: number;
+  /** The last square drops into the box: the answer. */
+  revealEnd: number;
+  duration: number;
+}
+
+const launchAt = (s: Schedule, i: number) => s.launch0 + i * s.countGap;
+const arriveAt = (s: Schedule, i: number) => launchAt(s, i) + s.countFly;
+/** Squares that have taken off for the box by `t`. */
+const launchedBy = (s: Schedule, n: number, t: number) => clamp(Math.floor((t - s.launch0) / s.countGap) + 1, 0, n);
+/** Squares that have dropped into the box by `t`: the total shown. */
+const arrivedBy = (s: Schedule, n: number, t: number) => clamp(Math.floor((t - s.launch0 - s.countFly) / s.countGap) + 1, 0, n);
+
+function createSchedule(model: Day3Model, pace: Pace, detail: boolean): Schedule {
+  const n = model.bases.length;
+  const starts = new Float64Array(n);
+  const sweeps = new Float64Array(n);
+  const before = new Float64Array(n);
+  let t = SCAN_START;
+  let candidates = 0;
+  model.bases.forEach((base, k) => {
+    starts[k] = t;
+    sweeps[k] = base.candidates === 0 ? 0 : pace.perPoint ? pace.step : base.candidates * pace.step;
+    before[k] = candidates;
+    candidates += base.candidates;
+    t += sweeps[k]! + pace.gap;
+  });
+
+  // A square locks in once its corners are checked; in a fast sweep, as its candidate starts.
+  const hitAt = detail && !pace.perPoint ? HIT_AT : 0;
+  const foundAt = new Float64Array(model.squares.length);
+  model.squares.forEach((square, s) => {
+    const base = model.bases[square.base]!;
+    foundAt[s] = starts[square.base]! + (sweeps[square.base]! * (square.candidate + hitAt)) / base.candidates;
+  });
+
+  const scanEnd = t;
+  const revealStart = scanEnd + REVEAL_LEAD;
+  const launch0 = revealStart + BOX_IN;
+  const squares = model.squares.length;
+  const revealEnd = squares > 0 ? launch0 + (squares - 1) * pace.countGap + pace.countFly : launch0;
+  return {
+    starts,
+    sweeps,
+    before,
+    foundAt,
+    scanEnd,
+    revealStart,
+    launch0,
+    countGap: pace.countGap,
+    countFly: pace.countFly,
+    revealEnd,
+    duration: revealEnd + 2,
+  };
+}
+
+/** Where the scan is at `t`: the base being tried and how far into its candidates. */
+interface ScanState {
+  /** Index of the current base, -1 before the first one. */
+  k: number;
+  /** Candidate being checked, or undefined between two points. */
+  candidate?: number;
+  /** How far (0 to 1) into the current candidate's step. */
+  local: number;
+}
+
+function scanAt(model: Day3Model, schedule: Schedule, t: number): ScanState {
+  if (t >= schedule.scanEnd) return { k: model.bases.length, local: 0 };
+  const k = lastAtOrBefore(schedule.starts, t);
+  if (k < 0) return { k, local: 0 };
+  const sweep = schedule.sweeps[k]!;
+  const base = model.bases[k]!;
+  const u = sweep > 0 ? (t - schedule.starts[k]!) / sweep : 1;
+  if (u >= 1) return { k, local: 0 };
+  const x = u * base.candidates;
+  const candidate = Math.floor(x);
+  return { k, candidate, local: x - candidate };
+}
+
+// --- layout --------------------------------------------------------------------
+
+interface Layout {
+  width: number;
+  height: number;
+  /** Top left of the grid and the size of a cell. */
+  x0: number;
+  y0: number;
+  cell: number;
+}
+
+function layout(model: Day3Model, width: number, height: number): Layout {
+  const { rows, cols } = model.grid;
+  const w = width - 2 * PAD;
+  // Room below the grid for the total box.
+  const h = height - MAIN_TOP - PAD - BOX_H - 12;
+  const cell = Math.max(1, Math.min(MAX_CELL, w / cols, h / rows));
+  return {
+    width,
+    height,
+    cell,
+    x0: PAD + (w - cols * cell) / 2,
+    y0: MAIN_TOP + (h - rows * cell) / 2,
+  };
+}
+
+const cx = (l: Layout, c: Cell) => l.x0 + (c.col + 0.5) * l.cell;
+const cy = (l: Layout, c: Cell) => l.y0 + (c.row + 0.5) * l.cell;
+
+// --- theme ---------------------------------------------------------------------
+
+interface Theme {
+  surface: string;
+  border: string;
+  text: string;
+  muted: string;
+  accent: string;
+  inkSoft: string;
+  inkTint: string;
+  /** Between wash and ink: points the scan hasn't reached yet. */
+  inkMid: string;
+  gridDot: string;
+  font: string;
+}
+
+function readTheme(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D): Theme {
+  const styles = getComputedStyle(canvas);
+  const v = (name: string, fallback: string) => styles.getPropertyValue(name).trim() || fallback;
+  const accent = v("--accent", "#2b45f5");
+  const inkTint = v("--ink-tint", "#edf0ff");
+  return {
+    surface: v("--surface", "#ffffff"),
+    border: v("--border", "#ebe9f2"),
+    text: v("--text", "#1e1b2e"),
+    muted: v("--muted", "#625e75"),
+    accent,
+    inkSoft: v("--ink-soft", "#c3ccff"),
+    inkTint,
+    inkMid: mixColor(ctx, inkTint, accent, 0.45),
+    gridDot: v("--grid-dot", "#dfe4f7"),
+    font: styles.fontFamily || "monospace",
+  };
+}
+
+// --- scene ---------------------------------------------------------------------
+
+interface Scene extends Layout {
+  ctx: CanvasRenderingContext2D;
+  theme: Theme;
+  model: Day3Model;
+  schedule: Schedule;
+  /** One step per candidate (the sample): corner checks shown one by one. */
+  detail: boolean;
+  /** For each point of the grid (row by row): the base index it is, or the next base after it. */
+  visitedBy: Int32Array;
+  status(text: string): void;
+}
+
+// --- drawing -------------------------------------------------------------------
+
+function outline(ctx: CanvasRenderingContext2D, l: Layout, corners: readonly Cell[]) {
+  ctx.moveTo(cx(l, corners[0]!), cy(l, corners[0]!));
+  for (let i = 1; i < corners.length; i++) ctx.lineTo(cx(l, corners[i]!), cy(l, corners[i]!));
+  ctx.closePath();
+}
+
+function drawBackdrop(scene: Scene) {
+  const { ctx, theme, model, cell, x0, y0 } = scene;
+  const { rows, cols } = model.grid;
+  ctx.strokeStyle = theme.border;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x0 - 0.5, y0 - 0.5, cols * cell + 1, rows * cell + 1);
+
+  // On big cells, a faint dot marks every `.` so the lattice reads.
+  if (cell < 10) return;
+  ctx.fillStyle = theme.gridDot;
+  const r = Math.max(1, cell * 0.06);
+  ctx.beginPath();
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      const x = x0 + (col + 0.5) * cell;
+      const y = y0 + (row + 0.5) * cell;
+      ctx.moveTo(x + r, y);
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+    }
+  }
+  ctx.fill();
+}
+
+/** The pivot's row and column (`i`, `j`), as bands across the grid that cross on it. */
+function drawCrosshair(scene: Scene, base: Cell) {
+  const { ctx, theme, model, cell, x0, y0 } = scene;
+  ctx.fillStyle = theme.inkTint;
+  ctx.fillRect(x0, y0 + base.row * cell, model.grid.cols * cell, cell);
+  ctx.globalAlpha = 0.6;
+  ctx.fillRect(x0 + base.col * cell, y0, cell, model.grid.rows * cell);
+  ctx.globalAlpha = 1;
+}
+
+/** A small label on a translucent pill, so it reads over points and squares. */
+function drawLabel(scene: Scene, text: string, x: number, y: number, align: "left" | "right" | "center", color: string) {
+  const { ctx, theme } = scene;
+  ctx.font = `10px ${theme.font}`;
+  const w = ctx.measureText(text).width + 8;
+  const left = align === "left" ? x : align === "right" ? x - w : x - w / 2;
+  ctx.globalAlpha = 0.85;
+  ctx.fillStyle = theme.surface;
+  ctx.beginPath();
+  ctx.roundRect(left, y - 7, w, 14, 4);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = color;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, left + 4, y + 0.5);
+}
+
+/**
+ * The ranges the probe sweeps from this pivot: the biggest square that still
+ * fits on the grid (where `size` stops), and in part 2 the squares at the
+ * lowest and highest `rotation` of the current size, with the fan between
+ * them and the track the `(i + rotation, j + size)` corner runs along.
+ */
+function drawRanges(scene: Scene, base: Cell, size: number, rotation: number) {
+  const { ctx, theme, model, detail } = scene;
+  const px = cx(scene, base);
+  const py = cy(scene, base);
+
+  // Max size: the square at rotation 0, the one every size grows towards.
+  const max = maxSize(model.grid, base);
+  const big = cornersOf(base, max, 0);
+  ctx.strokeStyle = theme.muted;
+  ctx.globalAlpha = 0.75;
+  ctx.lineWidth = 1;
+  ctx.setLineDash([2, 4]);
+  ctx.beginPath();
+  outline(ctx, scene, big);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.globalAlpha = 1;
+  drawLabel(scene, `max size ${max}`, cx(scene, big[2]), cy(scene, big[2]) + 12, "right", theme.muted);
+
+  if (model.part === 1) return;
+
+  // Rotation range of this size.
+  const [lo, hi] = rotationRange(model.grid, base, size, model.part);
+  const top = cornersOf(base, size, lo)[1];
+  const bottom = cornersOf(base, size, hi)[1];
+  const tx = cx(scene, top);
+  const ty0 = cy(scene, top);
+  const ty1 = cy(scene, bottom);
+
+  // The fan of directions `v` sweeps through.
+  ctx.globalAlpha = 0.35;
+  ctx.fillStyle = theme.inkSoft;
+  ctx.beginPath();
+  ctx.moveTo(px, py);
+  ctx.lineTo(tx, ty0);
+  ctx.lineTo(tx, ty1);
+  ctx.closePath();
+  ctx.fill();
+  ctx.globalAlpha = 1;
+
+  // The extreme squares.
+  ctx.strokeStyle = theme.accent;
+  ctx.globalAlpha = 0.55;
+  ctx.lineWidth = 1;
+  ctx.setLineDash([1, 3]);
+  ctx.beginPath();
+  outline(ctx, scene, cornersOf(base, size, lo));
+  if (hi !== lo) outline(ctx, scene, cornersOf(base, size, hi));
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.globalAlpha = 1;
+
+  // The track, a tick per rotation, the current one bigger.
+  ctx.strokeStyle = theme.accent;
+  ctx.lineWidth = detail ? 2 : 1.5;
+  ctx.beginPath();
+  ctx.moveTo(tx, ty0);
+  ctx.lineTo(tx, ty1);
+  const tick = detail ? 5 : 3;
+  const step = hi > lo ? (ty1 - ty0) / (hi - lo) : 0;
+  if (step === 0 || Math.abs(step) >= 4) {
+    for (let r = lo; r <= hi; r++) {
+      const y = ty0 + (r - lo) * step;
+      ctx.moveTo(tx - tick, y);
+      ctx.lineTo(tx + tick, y);
+    }
+  }
+  ctx.stroke();
+  const cy0 = ty0 + (rotation - lo) * step;
+  ctx.fillStyle = theme.accent;
+  ctx.beginPath();
+  ctx.arc(tx, cy0, detail ? 4 : 2.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  drawLabel(scene, `rotation ${lo}`, tx + tick + 4, ty0, "left", theme.accent);
+  if (hi !== lo) drawLabel(scene, `rotation ${hi}`, tx + tick + 4, ty1, "left", theme.accent);
+}
+
+/**
+ * Squares found by `t` that are still on the grid; the ones just found glow.
+ * The first `launched` have flown to the total box and leave a faint ghost.
+ */
+function drawSquares(scene: Scene, t: number, found: number, launched: number) {
+  const { ctx, theme, model, schedule, detail, cell } = scene;
+  if (found === 0) return;
+  const width = detail ? Math.min(3, Math.max(1.5, cell * 0.06)) : 1;
+
+  if (launched > 0) {
+    ctx.beginPath();
+    for (let s = 0; s < launched; s++) outline(ctx, scene, model.squares[s]!.corners);
+    ctx.globalAlpha = detail ? 0.7 : Math.min(0.35, 3 / Math.sqrt(launched));
+    ctx.strokeStyle = theme.inkSoft;
+    ctx.lineWidth = 1;
+    ctx.setLineDash(detail ? [4, 4] : []);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+  }
+  if (launched >= found) return;
+
+  // Settled squares in one path: a wash on big cells, then a thin outline.
+  ctx.beginPath();
+  for (let s = launched; s < found; s++) outline(ctx, scene, model.squares[s]!.corners);
+  if (detail) {
+    ctx.globalAlpha = 0.55;
+    ctx.fillStyle = theme.inkTint;
+    ctx.fill();
+  }
+  // Fainter as they pile up, so thousands of tilted squares still read as a mesh.
+  ctx.globalAlpha = detail ? 0.8 : Math.min(0.5, 5 / Math.sqrt(found));
+  ctx.strokeStyle = theme.accent;
+  ctx.lineWidth = width;
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+
+  // Squares just found glow on top, one by one (they're the last ones found).
+  for (let s = found - 1; s >= launched; s--) {
+    const heat = 1 - (t - schedule.foundAt[s]!) / GLOW;
+    if (heat <= 0) break;
+    ctx.beginPath();
+    outline(ctx, scene, model.squares[s]!.corners);
+    ctx.globalAlpha = 0.25 * heat;
+    ctx.fillStyle = theme.accent;
+    ctx.fill();
+    ctx.globalAlpha = Math.min(1, 0.4 + heat);
+    ctx.lineWidth = width + 1.5 * heat;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+}
+
+/** Every `#`: ink once the scan has reached it, paler before. */
+function drawPoints(scene: Scene, k: number) {
+  const { ctx, theme, model, cell, detail, visitedBy } = scene;
+  const points = model.grid.points;
+  const round = cell >= 6;
+  const r = detail ? cell * 0.2 : round ? cell * 0.3 : Math.max(1.2, cell * 0.36);
+
+  for (const visited of [false, true]) {
+    ctx.fillStyle = visited ? theme.accent : theme.inkMid;
+    ctx.beginPath();
+    points.forEach((p, i) => {
+      if (visitedBy[i]! <= k !== visited) return;
+      const x = cx(scene, p);
+      const y = cy(scene, p);
+      if (round) {
+        ctx.moveTo(x + r, y);
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+      } else ctx.rect(x - r, y - r, 2 * r, 2 * r);
+    });
+    ctx.fill();
+  }
+}
+
+type CheckState = "pending" | "hit" | "miss" | "skipped";
+
+/** What each of `makesSquare`'s three checks shows `local` of the way into a candidate. */
+function checkStates(scene: Scene, corners: readonly Cell[], local: number): CheckState[] {
+  const { grid, part } = scene.model;
+  const states: CheckState[] = [];
+  let missed = false;
+  CHECK_ORDER[part].forEach((corner, j) => {
+    if (missed) return states.push("skipped");
+    if (local < CHECK_AT[j]!) return states.push("pending");
+    const c = corners[corner]!;
+    const hit = isPoint(grid, c.row, c.col);
+    if (!hit) missed = true;
+    states.push(hit ? "hit" : "miss");
+  });
+  return states;
+}
+
+/** The candidate being checked, its corners on big cells, and the base point. */
+function drawProbe(scene: Scene, base: Cell, size: number, rotation: number, local: number) {
+  const { ctx, theme, cell, detail, model } = scene;
+  const corners = cornersOf(base, size, rotation);
+
+  ctx.strokeStyle = theme.text;
+  ctx.globalAlpha = 0.7;
+  ctx.lineWidth = detail ? 1.5 : 1;
+  ctx.setLineDash(detail ? [6, 5] : [3, 3]);
+  ctx.beginPath();
+  outline(ctx, scene, corners);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.globalAlpha = 1;
+
+  if (detail) {
+    const states = checkStates(scene, corners, local);
+    CHECK_ORDER[model.part].forEach((corner, j) => {
+      const c = corners[corner]!;
+      const x = cx(scene, c);
+      const y = cy(scene, c);
+      const state = states[j]!;
+      if (state === "hit") {
+        ctx.strokeStyle = theme.accent;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(x, y, cell * 0.36, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (state === "miss") {
+        const d = cell * 0.16;
+        ctx.strokeStyle = theme.muted;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(x - d, y - d);
+        ctx.lineTo(x + d, y + d);
+        ctx.moveTo(x + d, y - d);
+        ctx.lineTo(x - d, y + d);
+        ctx.stroke();
+      } else {
+        // Not checked yet, or never (the `&&` stopped earlier): a faint ring.
+        ctx.strokeStyle = theme.inkSoft;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(x, y, cell * 0.12, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    });
+  }
+}
+
+/** The pivot: a ring and its `i`, `j`. */
+function drawBase(scene: Scene, base: Cell) {
+  const { ctx, theme, cell, detail } = scene;
+  const x = cx(scene, base);
+  const y = cy(scene, base);
+  const r = detail ? cell * 0.38 : Math.max(5, cell * 1.6);
+  ctx.strokeStyle = theme.accent;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.stroke();
+  drawLabel(scene, `i ${base.row} · j ${base.col}`, x - r - 4, y - r - 4, "right", theme.accent);
+}
+
+/** Which point the scan is on, top left. (The count lives in the total box.) */
+function drawHud(scene: Scene, k: number) {
+  const { ctx, theme, model } = scene;
+  const n = model.bases.length;
+  ctx.textBaseline = "middle";
+  ctx.font = `11px ${theme.font}`;
+  ctx.fillStyle = theme.muted;
+  ctx.textAlign = "left";
+  ctx.fillText(`POINT ${fmt(clamp(k + 1, 0, n))} / ${fmt(n)}`, PAD, HUD_Y);
+}
+
+interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** The total box, centred over the bottom of the grid, wide enough for the final total. */
+function totalBox(scene: Scene): Rect {
+  const { ctx, theme, model, width, height } = scene;
+  ctx.font = `700 22px ${theme.font}`;
+  const w = ctx.measureText(`total = ${fmt(model.total)}`).width + 56;
+  return { x: (width - w) / 2, y: height - PAD - BOX_H + 4, w, h: BOX_H };
+}
+
+/**
+ * The box squares drop into. It pops in empty, fills up from the bottom as
+ * they arrive, bumps on every one and shows how many it holds.
+ */
+function drawTotalBox(scene: Scene, t: number, arrived: number) {
+  const { ctx, theme, model, schedule } = scene;
+  const appear = progress(t, schedule.revealStart, schedule.revealStart + BOX_IN * 0.8);
+  if (appear <= 0) return;
+
+  const last = arrived > 0 ? arriveAt(schedule, arrived - 1) : -Infinity;
+  const bump = clamp(1 - (t - last) / BUMP, 0, 1);
+  const done = t >= schedule.revealEnd;
+  const box = totalBox(scene);
+  const scale = (0.85 + 0.15 * ease(appear)) * (1 + 0.07 * bump);
+  const cx = box.x + box.w / 2;
+  const cy = box.y + box.h / 2;
+
+  ctx.save();
+  ctx.globalAlpha = appear;
+  ctx.translate(cx, cy);
+  ctx.scale(scale, scale);
+  ctx.translate(-cx, -cy);
+
+  ctx.beginPath();
+  ctx.roundRect(box.x, box.y, box.w, box.h, 10);
+  ctx.fillStyle = theme.surface;
+  ctx.fill();
+
+  // Fill level: how much of the answer has arrived.
+  const level = model.total > 0 ? arrived / model.total : 0;
+  if (level > 0) {
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = theme.inkTint;
+    ctx.fillRect(box.x, box.y + box.h * (1 - level), box.w, box.h * level);
+    ctx.fillStyle = theme.inkSoft;
+    ctx.fillRect(box.x, box.y + box.h * (1 - level), box.w, Math.min(2, box.h * level));
+    ctx.restore();
+  }
+
+  ctx.strokeStyle = done || bump > 0 ? theme.accent : theme.border;
+  ctx.lineWidth = done ? 2 : 1 + bump;
+  ctx.stroke();
+
+  ctx.fillStyle = theme.accent;
+  ctx.font = `700 22px ${theme.font}`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(`total = ${fmt(arrived)}`, cx, cy + 1);
+  ctx.restore();
+}
+
+/**
+ * Squares on their way to the box: each lights up in place, then shrinks
+ * along an arc into the middle of the box and fades as it drops in.
+ */
+function drawFlights(scene: Scene, t: number, arrived: number, launched: number) {
+  const { ctx, theme, model, schedule } = scene;
+  if (launched <= arrived) return;
+  const box = totalBox(scene);
+  const bx = box.x + box.w / 2;
+  const by = box.y + box.h / 2;
+
+  for (let s = arrived; s < launched; s++) {
+    const corners = model.squares[s]!.corners;
+    const xs = corners.map((c) => cx(scene, c));
+    const ys = corners.map((c) => cy(scene, c));
+    const mx = (xs[0]! + xs[2]!) / 2;
+    const my = (ys[0]! + ys[2]!) / 2;
+    const side = Math.hypot(xs[1]! - xs[0]!, ys[1]! - ys[0]!);
+
+    const p = progress(t, launchAt(schedule, s), arriveAt(schedule, s));
+    const light = progress(p, 0, LIFT);
+    const m = ease(progress(p, LIFT, 1));
+    // Geometric shrink, so it keeps a steady pace on screen.
+    const scale = (Math.min(1, DROP_SIZE / side) ** m) * (1 + 0.08 * Math.sin(Math.PI * light));
+    const x = lerp(mx, bx, m);
+    const y = lerp(my, by, m) - Math.sin(Math.PI * m) * ARC;
+    const alpha = 1 - progress(m, 0.85, 1);
+
+    ctx.beginPath();
+    corners.forEach((_, i) => {
+      const px = x + (xs[i]! - mx) * scale;
+      const py = y + (ys[i]! - my) * scale;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+    ctx.closePath();
+    ctx.globalAlpha = alpha * (0.15 + 0.25 * light);
+    ctx.fillStyle = theme.accent;
+    ctx.fill();
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = theme.accent;
+    ctx.lineWidth = 1.5 + light;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+}
+
+function draw(scene: Scene, t: number) {
+  const { ctx, width, height, model, schedule } = scene;
+  const scan = scanAt(model, schedule, t);
+  const found = lastAtOrBefore(schedule.foundAt, t) + 1;
+  const base = scan.k >= 0 && scan.k < model.bases.length ? model.bases[scan.k] : undefined;
+
+  const n = model.squares.length;
+  const launched = launchedBy(schedule, n, t);
+  const arrived = arrivedBy(schedule, n, t);
+
+  ctx.clearRect(0, 0, width, height);
+  drawHud(scene, scan.k);
+  drawBackdrop(scene);
+  if (base) drawCrosshair(scene, base);
+  drawSquares(scene, t, found, launched);
+  drawPoints(scene, scan.k);
+  if (base && scan.candidate !== undefined) {
+    const c = candidateAt(model, base, scan.candidate)!;
+    drawRanges(scene, base, c.size, c.rotation);
+    drawProbe(scene, base, c.size, c.rotation, scan.local);
+  }
+  if (base) drawBase(scene, base);
+  drawTotalBox(scene, t, arrived);
+  drawFlights(scene, t, arrived, launched);
+
+  scene.status(statusAt(model, schedule, t, scan, found, arrived));
+}
+
+function statusAt(model: Day3Model, schedule: Schedule, t: number, scan: ScanState, found: number, arrived: number): string {
+  const squares = `${fmt(found)} square${found === 1 ? "" : "s"}`;
+  if (t < schedule.scanEnd) return `Point ${fmt(Math.max(1, scan.k + 1))} / ${fmt(model.bases.length)} · ${squares}`;
+  if (t < schedule.revealEnd) return `Counting ${fmt(arrived)} / ${fmt(model.total)}`;
+  return `Answer: ${fmt(model.total)}`;
+}
+
+// --- player chapters and code trace ------------------------------------------
+
+function chapters(schedule: Schedule): Chapter[] {
+  return [
+    { label: "Scan", start: 0 },
+    { label: "Count", start: schedule.revealStart },
+  ];
+}
+
+/**
+ * Which line of `day-3/day3.ts` (or `day3-2.ts`) is running at `t`, matched by
+ * its text: the corner checks while a candidate is on screen, `total++` right
+ * after a square is found.
+ */
+function trace(scene: Scene, t: number): Trace {
+  const { model, schedule, detail } = scene;
+  const found = lastAtOrBefore(schedule.foundAt, t) + 1;
+  if (t >= schedule.scanEnd) return { line: "console.log(total)", vars: { total: found } };
+
+  const scan = scanAt(model, schedule, t);
+  if (scan.k < 0) return { line: "let total = 0", vars: { total: 0 } };
+  const base = model.bases[scan.k]!;
+  const at = { i: base.row, j: base.col };
+  if (scan.candidate === undefined) return { line: "if (!isPoint(table, i, j)) continue;", vars: { ...at, total: found } };
+
+  const { size, rotation } = candidateAt(model, base, scan.candidate)!;
+  const vars: Record<string, number> = model.part === 1 ? { ...at, size, total: found } : { ...at, size, rotation, total: found };
+  // `total++`: on the sample for the rest of the step that found a square, in a sweep for a blink.
+  const last = found > 0 ? model.squares[found - 1]! : undefined;
+  const justFound = last?.base === scan.k && (detail ? last.candidate === scan.candidate : t - schedule.foundAt[found - 1]! < 0.1);
+  if (justFound) return { line: "total++", vars };
+  return { line: model.part === 1 ? "if (makesSquare(table, i, j, size))" : "if (makesSquare(table, i, j, size, rotation))", vars };
+}
+
+// --- sound -----------------------------------------------------------------------
+
+/** Highest degree of F# major pentatonic a coin reaches, so big squares never get shrill. */
+const TOP_DEGREE = 8;
+/** The count's coins glide from this pitch (semitones from F#5)... */
+const COUNT_FROM = -7;
+/** ...up to this many semitones higher at most... */
+const COUNT_RANGE = 24;
+/** ...climbing at most this much per square. */
+const COUNT_STEP = 2;
+
+function soundCues(model: Day3Model, schedule: Schedule, pace: Pace): SoundCue[] {
+  const cues: SoundCue[] = [];
+  const { cols } = model.grid;
+  const pan = (col: number) => (cols > 1 ? (col / (cols - 1)) * 1.2 - 0.6 : 0);
+
+  // Every point pings as the probe lands on it; on the sample, every candidate ticks.
+  model.bases.forEach((base, k) => {
+    const start = schedule.starts[k]!;
+    cues.push({ at: start, sound: "pop", gain: 0.35, pan: pan(base.col), pitch: scaleStep(k % 3) });
+    if (pace.perPoint) return;
+    for (let c = 1; c < base.candidates; c++) {
+      cues.push({ at: start + c * pace.step, sound: "tick", gain: 0.3, pan: pan(base.col), pitch: scaleStep(-1) });
+    }
+  });
+
+  // The bigger the square, the higher its coin.
+  model.squares.forEach((square, s) => {
+    const base = model.bases[square.base]!;
+    cues.push({
+      at: schedule.foundAt[s]!,
+      sound: "coin",
+      gain: 0.85,
+      pan: pan(base.col),
+      pitch: scaleStep(Math.min(square.size - 1, TOP_DEGREE)),
+    });
+  });
+
+  // Each square lifts off with a pop and drops into the box with a coin, every
+  // one a little higher than the last: a continuous glide, off the pentatonic
+  // scale on purpose, that climbs as the box fills (at most two semitones a step).
+  const step = Math.min(COUNT_STEP, COUNT_RANGE / Math.max(1, model.squares.length - 1));
+  model.squares.forEach((_, s) => {
+    const pitch = COUNT_FROM + s * step;
+    cues.push({ at: launchAt(schedule, s), sound: "pop", gain: 0.3, pitch });
+    cues.push({ at: arriveAt(schedule, s), sound: "coin", gain: 0.8, pitch });
+  });
+  cues.push({ at: schedule.revealEnd, sound: "boom" });
+  cues.push({ at: schedule.revealEnd, sound: "jackpot", gain: 0.9 });
+  return cues;
+}
+
+// --- entry point -----------------------------------------------------------------
+
+/** "10 × 10 · 19 points": the grid's size and how many `#` it has. */
+function gridLabel(input: string): string {
+  const grid = parseGrid(input);
+  return `${grid.cols} × ${grid.rows} · ${fmt(grid.points.length)} points`;
+}
+
+export default defineVisualization({
+  options: [
+    {
+      id: "version",
+      label: "Input",
+      choices: [
+        { value: "small", label: `Sample · ${gridLabel(sample)}` },
+        { value: "full", label: (input) => `${input.name} · ${gridLabel(input.text)}`, needsInput: true },
+      ],
+    },
+  ],
+
+  run({ canvas, ctx, width, height, input, part, options, play, status, onResize }) {
+    const version: Version = options.version === "full" ? "full" : "small";
+    const grid = parseGrid(version === "small" ? sample : input);
+    const model = solve(grid, part);
+    if (model.bases.length === 0) {
+      status("No # to try as a corner");
+      return;
+    }
+
+    const pace = PACES[version][part];
+    const sized = layout(model, width, height);
+    // One step per candidate: its corners can be checked one by one.
+    const detail = !pace.perPoint;
+    const schedule = createSchedule(model, pace, detail);
+
+    // Points come row by row, like the bases: each is reached by the first base at or after it.
+    const visitedBy = new Int32Array(grid.points.length);
+    let k = 0;
+    grid.points.forEach((p, i) => {
+      while (k < model.bases.length && (model.bases[k]!.row < p.row || (model.bases[k]!.row === p.row && model.bases[k]!.col < p.col))) k++;
+      visitedBy[i] = k;
+    });
+
+    const scene: Scene = {
+      ctx,
+      theme: readTheme(canvas, ctx),
+      model,
+      schedule,
+      detail,
+      visitedBy,
+      status,
+      ...sized,
+    };
+    // Positions only depend on the size, so a resize just lays the scene out again.
+    onResize((size) => Object.assign(scene, layout(model, size.width, size.height)));
+
+    const timeline: Timeline = {
+      duration: schedule.duration,
+      draw: (t) => draw(scene, t),
+      autoSpeed(t) {
+        if (t >= schedule.launch0 && t <= schedule.revealEnd) {
+          const launched = (t - schedule.launch0) / schedule.countGap;
+          return Math.min(pace.countSpeed(launched), brake(schedule.revealEnd - t));
+        }
+        if (t < SCAN_START || t > schedule.scanEnd) return 1;
+        const k = Math.max(0, lastAtOrBefore(schedule.starts, t));
+        const into = schedule.sweeps[k]! > 0 ? clamp((t - schedule.starts[k]!) / schedule.sweeps[k]!, 0, 1) : 1;
+        const steps = pace.perPoint ? k + into : schedule.before[k]! + into * model.bases[k]!.candidates;
+        return Math.min(pace.autoSpeed(steps), brake(schedule.scanEnd - t));
+      },
+      chapters: chapters(schedule),
+      trace: (t) => trace(scene, t),
+      cues: soundCues(model, schedule, pace),
+    };
+    play(timeline);
+  },
+});
