@@ -159,6 +159,9 @@ export async function mountPreview(root: HTMLElement, { inputs, createPreviewSer
   });
   sizes.observe(canvas);
 
+  // Light/dark switch (see `theme.ts`): recolour the preview where it is.
+  document.addEventListener("themechange", () => runner.restyle(), { signal });
+
   const stop = () => {
     clearTimeout(hold);
     hold = undefined;

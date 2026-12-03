@@ -506,13 +506,14 @@ const pct = (score: number) => `${Math.max(0, Math.min(10, score)) * 10}%`;
     gap: 3px;
     padding: 8px 10px;
     border-radius: var(--radius-sm);
-    background: var(--text);
-    color: var(--surface);
+    border: 1px solid var(--tip-border);
+    background: var(--tip-bg);
+    color: var(--tip-text);
     font-size: 12px;
     line-height: 1.35;
     white-space: nowrap;
     pointer-events: none;
-    box-shadow: 0 6px 20px rgb(30 27 46 / 0.18);
+    box-shadow: var(--tip-shadow);
   }
 
   .chart-card :global(.chart-tip[hidden]) {

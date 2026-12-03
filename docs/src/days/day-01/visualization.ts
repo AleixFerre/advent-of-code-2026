@@ -936,7 +936,7 @@ export default defineVisualization({
     },
   ],
 
-  run({ canvas, ctx, width, height, input, part, variant, options, play, status, onResize }) {
+  run({ canvas, ctx, width, height, input, part, variant, options, play, status, onResize, onThemeChange }) {
     const version: Version = options.version === "full" ? "full" : "small";
     const numbers = parseNumbers(version === "small" ? sample : input);
     if (numbers.length === 0) {
@@ -967,6 +967,8 @@ export default defineVisualization({
     model.bucketOf.forEach((b, i) => scene.members[b]!.push(i));
     // Positions only depend on the size, so a resize just lays the scene out again.
     onResize((size) => Object.assign(scene, layout(model, size.width, size.height)));
+    // Colours come from the page's CSS variables: read them again in the new theme.
+    onThemeChange(() => (scene.theme = readTheme(canvas, ctx)));
 
     const timeline: Timeline = {
       duration: schedule.duration,

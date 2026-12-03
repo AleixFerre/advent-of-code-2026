@@ -38,6 +38,13 @@ export interface VizContext {
    */
   onResize(handler: (size: { width: number; height: number }) => void): void;
   /**
+   * Called when the site switches between light and dark. The canvas's CSS
+   * variables (`--accent`, `--surface`...) already have the new values: read
+   * them again here. A timeline is redrawn right after, as on resize.
+   * Visualizations that never register a handler are re-run instead.
+   */
+  onThemeChange(handler: () => void): void;
+  /**
    * requestAnimationFrame loop that stops automatically when `signal` aborts.
    * Return `false` from `frame` to stop it earlier. `dt` is in milliseconds
    * (0 on the first frame).

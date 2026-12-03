@@ -253,7 +253,7 @@ const reviews = parts.flatMap(({ part, files }) => {
                   data-code-variant={file.variant ?? ""}
                   hidden={part !== shownPart || !variantOf(part, file.variant)}
                 >
-                  <Code code={file.source.trimEnd()} lang={file.lang} theme="github-light" />
+                  <Code code={file.source.trimEnd()} lang={file.lang} themes={{ light: "github-light", dark: "github-dark" }} defaultColor="light" />
                 </div>
               ))
             : [
@@ -612,8 +612,6 @@ const reviews = parts.flatMap(({ part, files }) => {
   }
 
   .player {
-    /* Unfilled track, shared by the timeline, the speed slider and the switch. */
-    --track: #e4e1ee;
     padding: 14px 18px 12px;
     display: flex;
     flex-direction: column;
@@ -1178,8 +1176,9 @@ const reviews = parts.flatMap(({ part, files }) => {
     align-items: center;
     padding: 6px 10px;
     border-radius: var(--radius-sm);
-    background: var(--text);
-    color: var(--surface);
+    border: 1px solid var(--tip-border);
+    background: var(--tip-bg);
+    color: var(--tip-text);
     font-size: 12px;
     line-height: 1.35;
     white-space: nowrap;
@@ -1237,6 +1236,13 @@ const reviews = parts.flatMap(({ part, files }) => {
     font-size: 12px;
     line-height: 1.8;
     background: transparent !important;
+  }
+
+  /* Shiki writes both themes' colours on every token: the light one inline, the
+     dark one in `--shiki-dark`. */
+  :global(:root[data-theme="dark"]) .code-body :global(pre),
+  :global(:root[data-theme="dark"]) .code-body :global(pre span) {
+    color: var(--shiki-dark) !important;
   }
 
   .code-body :global(code) {

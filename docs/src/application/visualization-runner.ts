@@ -47,6 +47,11 @@ export interface VisualizationRunner {
    * without restarting (re-runs visualizations that don't handle resizes).
    */
   resize(): void;
+  /**
+   * Lets the current run take the new theme's colours without restarting
+   * (re-runs visualizations that don't handle theme changes).
+   */
+  restyle(): void;
 }
 
 export function createVisualizationRunner(deps: RunnerDeps): VisualizationRunner {
@@ -60,6 +65,7 @@ export function createVisualizationRunner(deps: RunnerDeps): VisualizationRunner
   /** Message shown instead of a run, redrawn on resize. */
   let message: string | undefined;
   let resizeHandlers: ((size: { width: number; height: number }) => void)[] = [];
+  let themeHandlers: (() => void)[] = [];
 
   function stop() {
     controller?.abort();
@@ -67,6 +73,23 @@ export function createVisualizationRunner(deps: RunnerDeps): VisualizationRunner
     cleanup?.();
     cleanup = undefined;
     resizeHandlers = [];
+    themeHandlers = [];
+  }
+
+  function restyle() {
+    if (message !== undefined) return surface.showMessage(message);
+    if (!controller || !current) return;
+    if (themeHandlers.length === 0) {
+      void run(current);
+      return;
+    }
+    try {
+      for (const handler of themeHandlers) handler();
+      playback.redraw();
+    } catch (error) {
+      console.error(error);
+      status(`Error: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   function resize() {
@@ -132,6 +155,9 @@ export function createVisualizationRunner(deps: RunnerDeps): VisualizationRunner
       onResize(handler) {
         if (!ac.signal.aborted) resizeHandlers.push(handler);
       },
+      onThemeChange(handler) {
+        if (!ac.signal.aborted) themeHandlers.push(handler);
+      },
       loop: (frame) => loop(ac.signal, frame),
       status(text) {
         if (!ac.signal.aborted) status(text);
@@ -156,5 +182,5 @@ export function createVisualizationRunner(deps: RunnerDeps): VisualizationRunner
     }
   }
 
-  return { options, parts, run, stop, resize };
+  return { options, parts, run, stop, resize, restyle };
 }

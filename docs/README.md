@@ -43,9 +43,10 @@ src/
 │  └─ web-audio-sound.ts         # sounds synthesized with Web Audio (no audio files)
 ├─ container.ts                  # composition root
 ├─ ui/                           # presentation
-│  ├─ components/                # DaySelector, Stage
+│  ├─ components/                # DaySelector, Stage, ThemeSwitch
 │  ├─ layouts/                   # Layout
 │  ├─ stage-controller.ts        # DOM wiring of the stage (no business rules)
+│  ├─ theme.ts                   # light / dark / system choice, saved and applied to <html>
 │  └─ routes.ts                  # base-aware URLs
 ├─ pages/                        # Astro routes: index + /ranking/ + /day/[day]/[...view]/ (part, author, code|review) + /og/day/[day].png
 └─ days/
@@ -91,6 +92,8 @@ The selector always shows `TOTAL_DAYS` (see `src/domain/calendar.ts`): days with
 A run is replaced (its `signal` aborted and its cleanup called) when the part or an option changes, or when **Restart** is pressed.
 
 Resizing the canvas doesn't restart the run. The canvas is refitted immediately (so it never looks stretched) and every handler registered with `onResize(({ width, height }) => …)` gets the new size; recompute the layout there. A timeline is then redrawn at its current time. Visualizations that register no handler are simply re-run on resize.
+
+The site has a light and a dark theme (the System / Dark / Light switch in the header, `ui/theme.ts`). Take colours from the canvas's CSS variables (`getComputedStyle(canvas).getPropertyValue("--accent")`, `--surface`, `--text`, `--ink-soft`...) rather than hardcoding them, and read them again in `onThemeChange(() => …)`: the timeline is then redrawn at its current time in the new colours. Visualizations that register no handler are re-run when the theme changes.
 
 ### Options
 

@@ -6,6 +6,7 @@ import { ClientRouter } from "astro:transitions";
 import { catalog } from "../../container";
 import { YEAR } from "../../domain/calendar";
 import DaySelector from "../components/DaySelector.astro";
+import ThemeSwitch from "../components/ThemeSwitch.astro";
 import { rankingUrl, url } from "../routes";
 
 interface Props {
@@ -50,7 +51,21 @@ const ogImageAlt = imageAlt ?? `${siteTitle}: a visualization of every puzzle`;
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="light" />
+    <meta name="color-scheme" content="light dark" />
+    <script is:inline>
+      // The theme before the first paint, so a dark page never flashes light.
+      // Same rules as `ui/theme.ts`, which can't be imported here.
+      (() => {
+        let choice = "system";
+        try {
+          const saved = localStorage.getItem("theme");
+          if (saved === "light" || saved === "dark") choice = saved;
+        } catch {}
+        const dark = choice === "dark" || (choice === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+        document.documentElement.dataset.themeChoice = choice;
+      })();
+    </script>
     <link rel="icon" href={url("favicon.svg")} type="image/svg+xml" />
     <title>{pageTitle}</title>
     <meta name="description" content={pageDescription} />
@@ -103,6 +118,7 @@ const ogImageAlt = imageAlt ?? `${siteTitle}: a visualization of every puzzle`;
           ))
         }
       </nav>
+      <ThemeSwitch />
     </header>
     <div class:list={["shell", { "no-sidebar": !sidebar }]}>
       {
@@ -124,6 +140,12 @@ const ogImageAlt = imageAlt ?? `${siteTitle}: a visualization of every puzzle`;
   // so they don't flash or lose their scroll. Only the link marked as the current
   // page changes: take it from the incoming page.
   document.addEventListener("astro:before-swap", (event) => {
+    // The router gives <html> the incoming page's attributes, which don't know the
+    // theme (see `ui/theme.ts`): carry it over.
+    const { theme, themeChoice } = document.documentElement.dataset;
+    if (theme) event.newDocument.documentElement.dataset.theme = theme;
+    if (themeChoice) event.newDocument.documentElement.dataset.themeChoice = themeChoice;
+
     for (const kept of document.querySelectorAll<HTMLElement>("[data-astro-transition-persist]")) {
       const name = kept.dataset.astroTransitionPersist!;
       const incoming = event.newDocument.querySelector(`[data-astro-transition-persist="${CSS.escape(name)}"]`);
@@ -252,6 +274,13 @@ const ogImageAlt = imageAlt ?? `${siteTitle}: a visualization of every puzzle`;
     --ink-soft: #c3ccff;
     --ink-tint: #edf0ff;
     --grid-dot: #dfe4f7;
+    /* Unfilled track of the sliders and switches. */
+    --track: #e4e1ee;
+    /* Tooltips: dark ink on the light page, a raised dark card on the dark one. */
+    --tip-bg: #1e1b2e;
+    --tip-text: #ffffff;
+    --tip-border: transparent;
+    --tip-shadow: 0 6px 20px rgb(30 27 46 / 0.18);
 
     --font-body: "Inter Variable", system-ui, sans-serif;
     --font-display: "Space Grotesk Variable", "Inter Variable", system-ui, sans-serif;
@@ -260,6 +289,29 @@ const ogImageAlt = imageAlt ?? `${siteTitle}: a visualization of every puzzle`;
     --radius: 14px;
     --radius-sm: 10px;
     color-scheme: light;
+  }
+
+  /* Night blueprint: the same roles, with the ink lightened to read on dark paper. */
+  :root[data-theme="dark"] {
+    --bg: #12111c;
+    --surface: #1a1927;
+    --surface-alt: #22202f;
+    --border: #2a2839;
+    --border-strong: #3a3850;
+    --text: #ebe9f5;
+    --muted: #a6a1ba;
+    --faint: #757089;
+    --accent: #7d8fff;
+    --on-accent: #0c0f2e;
+    --ink-soft: #3a4688;
+    --ink-tint: #1e2347;
+    --grid-dot: #272b44;
+    --track: #2f2d42;
+    --tip-bg: #2c2a3f;
+    --tip-text: #ebe9f5;
+    --tip-border: #403d58;
+    --tip-shadow: 0 8px 24px rgb(0 0 0 / 0.5);
+    color-scheme: dark;
   }
 
   * {

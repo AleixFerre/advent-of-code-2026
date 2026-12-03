@@ -86,7 +86,12 @@ try {
 
 const { server, origin } = await serve();
 const browser = await launch();
-const page = await browser.newPage({ viewport: { width: 1600, height: 1100 }, deviceScaleFactor: CAPTURE_SCALE });
+// Link previews are always light, whatever the machine running this prefers.
+const page = await browser.newPage({
+  viewport: { width: 1600, height: 1100 },
+  deviceScaleFactor: CAPTURE_SCALE,
+  colorScheme: "light",
+});
 page.on("pageerror", (error) => console.error(`  page error: ${error.message}`));
 
 try {

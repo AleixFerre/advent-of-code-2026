@@ -2133,7 +2133,7 @@ export default defineVisualization({
     },
   ],
 
-  run({ canvas, ctx, width, height, input, part, variant, options, play, status, onResize }) {
+  run({ canvas, ctx, width, height, input, part, variant, options, play, status, onResize, onThemeChange }) {
     const version: Version = options.version === "full" || options.version === "edge" ? options.version : "small";
     const moves = parseMoves(version === "full" ? input : version === "edge" ? sampleEdge : sample);
     if (moves.length === 0) {
@@ -2170,6 +2170,8 @@ export default defineVisualization({
     };
     // Positions only depend on the size, so a resize just lays the scene out again.
     onResize((size) => Object.assign(scene, layout(chip, size.width, size.height)));
+    // Colours come from the page's CSS variables: read them again in the new theme.
+    onThemeChange(() => (scene.theme = readTheme(canvas, ctx)));
 
     const streams = [schedule.count, schedule.walk].filter((s): s is Stream => s !== undefined);
     const timeline: Timeline = {

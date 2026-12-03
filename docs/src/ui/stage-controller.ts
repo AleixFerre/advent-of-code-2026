@@ -793,5 +793,8 @@ export async function mountStage(root: HTMLElement, { inputs, createStageService
   sizes.observe(canvas);
   signal.addEventListener("abort", () => sizes.disconnect(), { once: true });
 
+  // Light/dark switch (see `theme.ts`): recolour the run where it is.
+  document.addEventListener("themechange", () => runner.restyle(), { signal });
+
   window.addEventListener("pagehide", () => runner.stop(), { signal });
 }
