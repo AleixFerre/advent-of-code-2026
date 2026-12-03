@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { randomInput } from "../../domain/input";
 import type { Seed } from "../../domain/random";
 import generator, { SHAPE } from "./generator";
-import { ALT_CHECK_ORDER, candidateAt, CHECK_ORDER, cornersOf, parseGrid, solve } from "./model";
+import { ALT_CHECK_ORDER, candidateAt, CHECK_ORDER, cornersOf, pairCorners, pairCornersAt, parseGrid, partnerAt, solve } from "./model";
 import sample from "./sample.txt?raw";
 
 const generate = (seed: Seed) => randomInput(generator, seed).text;
@@ -65,6 +65,31 @@ function referenceAlt(file: string): number {
     }
   }
   return res;
+}
+
+/** `day-3/day3-2-alt2.ts`, minus the file reading. */
+function referencePairs(file: string): number {
+  const grid = file.split("\n");
+  const has = (r: number, c: number) => grid[r]?.[c] === "#";
+  const trees: [number, number][] = [];
+  const rowStart: number[] = [];
+  for (let r = 0; r < grid.length; r++) {
+    rowStart.push(trees.length);
+    for (let c = 0; c < grid[r]!.length; c++) if (grid[r]![c] === "#") trees.push([r, c]);
+  }
+  rowStart.push(trees.length);
+  let count = 0;
+  for (let i = 0; i < trees.length; i++) {
+    const [ar, ac] = trees[i]!;
+    for (let j = rowStart[ar + 1]!; j < trees.length; j++) {
+      const [br, bc] = trees[j]!;
+      const dr = br - ar;
+      const dc = bc - ac;
+      if (dc > 0) continue;
+      if (has(br - dc, bc + dr) && has(ar - dc, ac + dr)) count++;
+    }
+  }
+  return count;
 }
 
 /** Candidates `day3-2-alt.ts` tries from `(i, j)`, in its order. */
@@ -172,6 +197,46 @@ describe("day 3 model", () => {
     expect(corners[ALT_CHECK_ORDER[2]]).toEqual({ row: 5, col: 6 });
   });
 
+  test("the second alternative finds every square once, from its first corner", () => {
+    const grid = parseGrid(sample);
+    const pairs = solve(grid, 2, "alt2");
+    expect(pairs.pairs).toBe(true);
+    expect(pairs.alt).toBe(false);
+    expect(pairs.total).toBe(4);
+    expect(pairs.squares.length).toBe(4);
+    expect(referencePairs(sample.trimEnd())).toBe(4);
+    // Only part 2 has it.
+    expect(solve(grid, 1, "alt2").pairs).toBe(false);
+
+    const order = (c: { row: number; col: number }) => c.row * grid.cols + c.col;
+    const key = (corners: readonly { row: number; col: number }[]) => corners.map(order).sort((x, y) => x - y).join(" ");
+    for (const square of pairs.squares) {
+      // A is the first corner in reading order.
+      const [a, ...rest] = square.corners;
+      for (const c of rest) expect(order(c)).toBeGreaterThan(order(a));
+      expect(pairCornersAt(pairs, square.base, square.candidate)).toEqual(square.corners);
+    }
+    const keys = pairs.squares.map((s) => key(s.corners));
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(new Set(keys)).toEqual(new Set(solve(grid, 2).squares.map((s) => key(s.corners))));
+  });
+
+  test("the second alternative's candidates are the `#` below A and not to its right", () => {
+    const grid = parseGrid(sample);
+    const model = solve(grid, 2, "alt2");
+    const on = (c: { row: number; col: number }) => c.row >= 0 && c.row < grid.rows && c.col >= 0 && c.col < grid.cols;
+    model.bases.forEach((a, k) => {
+      const expected = grid.points
+        .map((_, j) => j)
+        .filter((j) => {
+          const b = grid.points[j]!;
+          return b.row > a.row && b.col <= a.col && pairCorners(a, b).every(on);
+        });
+      expect(a.candidates).toBe(expected.length);
+      expected.forEach((j, index) => expect(partnerAt(model, k, index)).toBe(j));
+    });
+  });
+
   test("the checks follow `makesSquare`", () => {
     // Part 1 checks (row + size, col) first, part 2 (row + rotation, col + size).
     const corners = cornersOf({ row: 0, col: 0 }, 3, 0);
@@ -210,6 +275,8 @@ describe("day 3 generator", () => {
       expect(part2).toBe(reference2(tableOf(text)));
       expect(solve(grid, 2, "alt").total).toBe(part2);
       expect(referenceAlt(text)).toBe(part2);
+      expect(solve(grid, 2, "alt2").total).toBe(part2);
+      expect(referencePairs(text)).toBe(part2);
     }
   });
 });

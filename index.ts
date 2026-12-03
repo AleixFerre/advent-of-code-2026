@@ -6,11 +6,12 @@ import { day2_2_alt } from './day-2/day2-2-alt';
 import { day3 } from './day-3/day3';
 import { day3_2 } from './day-3/day3-2';
 import { day3_2_alt } from './day-3/day3-2-alt';
+import { day3_2_alt2 } from './day-3/day3-2-alt2';
 
 const daysFunctions: Function[][] = [
   [day1, day1_2],
   [day2, day2_2, day2_2_alt],
-  [day3, day3_2, day3_2_alt],
+  [day3, day3_2, day3_2_alt, day3_2_alt2],
 ];
 
 const dayStr = Bun.env.DAY!;

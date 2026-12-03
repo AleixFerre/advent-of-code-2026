@@ -27,6 +27,14 @@
  * are found from other corners. Its corners are checked in its own order and
  * the code panel follows its lines.
  *
+ * Part 2's second alternative (`day3-2-alt2.ts`) works by pairs instead: every
+ * `#` in turn is `A`, and the probe sweeps the `#` below it and not to its
+ * right (a shaded zone: `A` is then the square's first corner) as `B` like a
+ * radar, a spoke to each. The arrow `AB` turned by 90° leads to `C` and `D`,
+ * which are checked (`B` is a `#` already). Every square is found once, from
+ * its first corner, and the side it was found from lights up; the box counts
+ * up to `count`.
+ *
  * Everything is drawn from the timeline position alone, so it can be scrubbed.
  * Drawn like a blueprint, as days 1 and 2.
  *
@@ -44,7 +52,9 @@ import {
   cornersOf,
   isPoint,
   maxSize,
+  pairCornersAt,
   parseGrid,
+  partnerAt,
   rotationRange,
   solve,
   type Cell,
@@ -88,6 +98,11 @@ const PACES: Record<Version, Record<Part, Pace>> = {
 /** Real seconds the scan takes to slow down by a factor of e before the answer (256× to 1× in 1 s). */
 const BRAKE = 1 / Math.log(256);
 const brake = (left: number) => 1 + Math.max(0, left) / BRAKE;
+
+/** The player's speed range (`application/playback.ts`): auto speeds are clamped to it. */
+const PLAYER_SPEED = { min: 0.25, max: 256 } as const;
+/** Most of the run (real seconds, at auto speed) the count may take; the scan gets the rest. */
+const COUNT_SHARE = 0.2;
 
 const PAD = 16;
 const HUD_Y = 26;
@@ -248,6 +263,61 @@ function scanAt(model: Day3Model, schedule: Schedule, t: number): ScanState {
   return { k, candidate, local: x - candidate };
 }
 
+/** The timeline's auto speed: slow at first, faster and faster, braking before the scan ends and before the answer. */
+function autoSpeedOf(model: Day3Model, schedule: Schedule, pace: Pace): (t: number) => number {
+  return (t) => {
+    if (t >= schedule.launch0 && t <= schedule.revealEnd) {
+      const launched = (t - schedule.launch0) / schedule.countGap;
+      return Math.min(pace.countSpeed(launched), brake(schedule.revealEnd - t));
+    }
+    if (t < SCAN_START || t > schedule.scanEnd) return 1;
+    const k = Math.max(0, lastAtOrBefore(schedule.starts, t));
+    const into = schedule.sweeps[k]! > 0 ? clamp((t - schedule.starts[k]!) / schedule.sweeps[k]!, 0, 1) : 1;
+    const steps = pace.perPoint ? k + into : schedule.before[k]! + into * model.bases[k]!.candidates;
+    return Math.min(pace.autoSpeed(steps), brake(schedule.scanEnd - t));
+  };
+}
+
+/** Real seconds the player takes from `from` to `to` at auto speed (sampled like its seek bar). */
+function realSeconds(speed: (t: number) => number, from: number, to: number, steps = 20_000): number {
+  const step = (to - from) / steps;
+  let total = 0;
+  for (let i = 0; i < steps; i++) total += step / clamp(speed(from + (i + 0.5) * step), PLAYER_SPEED.min, PLAYER_SPEED.max);
+  return total;
+}
+
+/** Shortest flight (timeline seconds) a squeezed count gives a square, so it can still be followed. */
+const MIN_FLY = 0.5;
+
+/**
+ * The pace with the count squeezed into `COUNT_SHARE` of the run: when the
+ * count (box popping in to the end) would take longer at auto speed, the
+ * squares take off closer together and fly faster (down to `MIN_FLY`). The
+ * scan doesn't change.
+ */
+function fitCount(model: Day3Model, pace: Pace, detail: boolean): { pace: Pace; schedule: Schedule } {
+  const schedule = createSchedule(model, pace, detail);
+  const scan = realSeconds(autoSpeedOf(model, schedule, pace), 0, schedule.revealStart);
+  const budget = (scan * COUNT_SHARE) / (1 - COUNT_SHARE);
+  const count = (p: Pace, s: Schedule) => realSeconds(autoSpeedOf(model, s, p), s.revealStart, s.duration);
+  if (count(pace, schedule) <= budget) return { pace, schedule };
+
+  // Real time only grows with the gap and the flight: bisect the share of them to keep.
+  const scaled = (f: number) => {
+    const p = { ...pace, countGap: pace.countGap * f, countFly: Math.max(Math.min(MIN_FLY, pace.countFly), pace.countFly * f) };
+    return { pace: p, schedule: createSchedule(model, p, detail) };
+  };
+  let lo = 1e-3;
+  let hi = 1;
+  for (let i = 0; i < 24; i++) {
+    const mid = Math.sqrt(lo * hi);
+    const fit = scaled(mid);
+    if (count(fit.pace, fit.schedule) <= budget) lo = mid;
+    else hi = mid;
+  }
+  return scaled(lo);
+}
+
 // --- layout --------------------------------------------------------------------
 
 interface Layout {
@@ -328,10 +398,20 @@ interface Scene extends Layout {
 
 // --- drawing -------------------------------------------------------------------
 
+/**
+ * A closed outline, added to the current path. It closes with `lineTo` back
+ * round to the second corner instead of `closePath`, which gets slower the
+ * more shapes the path already holds (thousands of squares in one path took
+ * hundreds of milliseconds a frame). Going on to the second corner gives the
+ * first one a proper join; in a single path the segment drawn twice doesn't
+ * get darker.
+ */
 function outline(ctx: CanvasRenderingContext2D, l: Layout, corners: readonly Cell[]) {
   ctx.moveTo(cx(l, corners[0]!), cy(l, corners[0]!));
-  for (let i = 1; i < corners.length; i++) ctx.lineTo(cx(l, corners[i]!), cy(l, corners[i]!));
-  ctx.closePath();
+  for (let i = 1; i <= corners.length + 1; i++) {
+    const c = corners[i % corners.length]!;
+    ctx.lineTo(cx(l, c), cy(l, c));
+  }
 }
 
 function drawBackdrop(scene: Scene) {
@@ -521,6 +601,15 @@ function drawSquares(scene: Scene, t: number, found: number, launched: number) {
     ctx.globalAlpha = Math.min(1, 0.4 + heat);
     ctx.lineWidth = width + 1.5 * heat;
     ctx.stroke();
+    if (model.pairs) {
+      // The side it was found from: AB.
+      const [a, b] = model.squares[s]!.corners;
+      ctx.beginPath();
+      ctx.moveTo(cx(scene, a), cy(scene, a));
+      ctx.lineTo(cx(scene, b), cy(scene, b));
+      ctx.lineWidth = width + 3 * heat;
+      ctx.stroke();
+    }
     ctx.globalAlpha = 1;
   }
 }
@@ -566,10 +655,9 @@ function checkStates(scene: Scene, corners: readonly Cell[], local: number): Che
   return states;
 }
 
-/** The candidate being checked, its corners on big cells, and the base point. */
-function drawProbe(scene: Scene, base: Cell, size: number, rotation: number, local: number) {
+/** The candidate being checked, and its corners' checks on big cells. */
+function drawProbe(scene: Scene, corners: readonly Cell[], local: number) {
   const { ctx, theme, cell, detail, model } = scene;
-  const corners = cornersOf(base, size, rotation);
 
   ctx.strokeStyle = theme.text;
   ctx.globalAlpha = 0.7;
@@ -616,9 +704,97 @@ function drawProbe(scene: Scene, base: Cell, size: number, rotation: number, loc
   }
 }
 
-/** The pivot: a ring and its `i`, `j`. */
+/** An arrow from `a` to `b`, its head `head` pixels long. */
+function arrow(ctx: CanvasRenderingContext2D, ax: number, ay: number, bx: number, by: number, head: number) {
+  const angle = Math.atan2(by - ay, bx - ax);
+  ctx.moveTo(ax, ay);
+  ctx.lineTo(bx, by);
+  ctx.moveTo(bx - head * Math.cos(angle - 0.45), by - head * Math.sin(angle - 0.45));
+  ctx.lineTo(bx, by);
+  ctx.lineTo(bx - head * Math.cos(angle + 0.45), by - head * Math.sin(angle + 0.45));
+}
+
+/**
+ * The second alternative's sweep from `A`: a spoke to every `B` it tries (the
+ * ones already tried darker), the arrow `AB` and the same arrow turned by 90°
+ * from `B`, which leads to `C`.
+ */
+function drawPairGuides(scene: Scene, k: number, candidate: number, corners: readonly Cell[]) {
+  const { ctx, theme, model, detail, cell } = scene;
+  const points = model.grid.points;
+  const a = model.bases[k]!;
+  const ax = cx(scene, a);
+  const ay = cy(scene, a);
+
+  // It only looks below A and not to its right: dr > 0, dc <= 0.
+  if (a.row + 1 < model.grid.rows) {
+    const top = scene.y0 + (a.row + 1) * cell;
+    const right = scene.x0 + (a.col + 1) * cell;
+    ctx.fillStyle = theme.inkTint;
+    ctx.globalAlpha = 0.7;
+    ctx.fillRect(scene.x0, top, right - scene.x0, scene.y0 + model.grid.rows * cell - top);
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = theme.inkSoft;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(scene.x0, top);
+    ctx.lineTo(right, top);
+    ctx.lineTo(right, scene.y0 + model.grid.rows * cell);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // Bottom left, away from A and its arrows.
+    drawLabel(scene, "dr > 0 · dc ≤ 0", scene.x0 + 4, scene.y0 + model.grid.rows * cell - 10, "left", theme.muted);
+  }
+
+  // Spokes: tried, then still to try.
+  for (const done of [true, false]) {
+    ctx.beginPath();
+    for (let index = done ? 0 : candidate + 1; index < (done ? candidate : a.candidates); index++) {
+      const b = points[partnerAt(model, k, index)!]!;
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(cx(scene, b), cy(scene, b));
+    }
+    ctx.strokeStyle = theme.inkSoft;
+    ctx.globalAlpha = done ? (detail ? 0.6 : 0.3) : detail ? 0.3 : 0.12;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  const [, b, c] = corners as [Cell, Cell, Cell, Cell];
+  const bx = cx(scene, b);
+  const by = cy(scene, b);
+  const head = detail ? 9 : 5;
+  const dr = b.row - a.row;
+  const dc = b.col - a.col;
+
+  // AB, solid, and AB turned by 90° from B: BC, dashed.
+  ctx.strokeStyle = theme.accent;
+  ctx.lineWidth = detail ? 2.5 : 1.5;
+  ctx.beginPath();
+  arrow(ctx, ax, ay, bx, by, head);
+  ctx.stroke();
+  ctx.setLineDash([4, 3]);
+  ctx.lineWidth = detail ? 1.5 : 1;
+  ctx.beginPath();
+  arrow(ctx, bx, by, cx(scene, c), cy(scene, c), head);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // B is a `#`: a ring, like a corner that's already checked.
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(bx, by, detail ? cell * 0.36 : Math.max(4, cell * 1.2), 0, Math.PI * 2);
+  ctx.stroke();
+
+  drawLabel(scene, `AB (${dr}, ${dc})`, (ax + bx) / 2, (ay + by) / 2, "center", theme.accent);
+  drawLabel(scene, `BC (${-dc}, ${dr})`, (bx + cx(scene, c)) / 2, (by + cy(scene, c)) / 2, "center", theme.muted);
+}
+
+/** The pivot: a ring and its `i`, `j` (or `A`'s cell, for the second alternative). */
 function drawBase(scene: Scene, base: Cell) {
-  const { ctx, theme, cell, detail } = scene;
+  const { ctx, theme, cell, detail, model } = scene;
   const x = cx(scene, base);
   const y = cy(scene, base);
   const r = detail ? cell * 0.38 : Math.max(5, cell * 1.6);
@@ -627,7 +803,8 @@ function drawBase(scene: Scene, base: Cell) {
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
   ctx.stroke();
-  drawLabel(scene, `i ${base.row} · j ${base.col}`, x - r - 4, y - r - 4, "right", theme.accent);
+  const label = model.pairs ? `A (${base.row}, ${base.col})` : `i ${base.row} · j ${base.col}`;
+  drawLabel(scene, label, x - r - 4, y - r - 4, "right", theme.accent);
 }
 
 /** Which point the scan is on, top left. (The count lives in the total box.) */
@@ -638,7 +815,7 @@ function drawHud(scene: Scene, k: number) {
   ctx.font = `11px ${theme.font}`;
   ctx.fillStyle = theme.muted;
   ctx.textAlign = "left";
-  ctx.fillText(`POINT ${fmt(clamp(k + 1, 0, n))} / ${fmt(n)}`, PAD, HUD_Y);
+  ctx.fillText(`${model.pairs ? "A" : "POINT"} ${fmt(clamp(k + 1, 0, n))} / ${fmt(n)}`, PAD, HUD_Y);
 }
 
 interface Rect {
@@ -652,7 +829,8 @@ interface Rect {
 function totalBox(scene: Scene): Rect {
   const { ctx, theme, model, width, height } = scene;
   ctx.font = `700 22px ${theme.font}`;
-  const w = ctx.measureText(`total = ${fmt(model.total)}`).width + 56;
+  const text = `${model.pairs ? "count" : "total"} = ${fmt(model.total)}`;
+  const w = ctx.measureText(text).width + 56;
   return { x: (width - w) / 2, y: height - PAD - BOX_H + 4, w, h: BOX_H };
 }
 
@@ -704,7 +882,8 @@ function drawTotalBox(scene: Scene, t: number, arrived: number) {
   ctx.font = `700 22px ${theme.font}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(`total = ${fmt(arrived)}`, cx, cy + 1);
+  // Named after the solution's variable: the second alternative's is `count`.
+  ctx.fillText(`${model.pairs ? "count" : "total"} = ${fmt(arrived)}`, cx, cy + 1);
   ctx.restore();
 }
 
@@ -772,9 +951,15 @@ function draw(scene: Scene, t: number) {
   drawSquares(scene, t, found, launched);
   drawPoints(scene, scan.k);
   if (base && scan.candidate !== undefined) {
-    const c = candidateAt(model, base, scan.candidate)!;
-    drawRanges(scene, base, c.size, c.rotation);
-    drawProbe(scene, base, c.size, c.rotation, scan.local);
+    if (model.pairs) {
+      const corners = pairCornersAt(model, scan.k, scan.candidate)!;
+      drawPairGuides(scene, scan.k, scan.candidate, corners);
+      drawProbe(scene, corners, scan.local);
+    } else {
+      const c = candidateAt(model, base, scan.candidate)!;
+      drawRanges(scene, base, c.size, c.rotation);
+      drawProbe(scene, cornersOf(base, c.size, c.rotation), scan.local);
+    }
   }
   if (base) drawBase(scene, base);
   drawTotalBox(scene, t, arrived);
@@ -784,8 +969,9 @@ function draw(scene: Scene, t: number) {
 }
 
 function statusAt(model: Day3Model, schedule: Schedule, t: number, scan: ScanState, found: number, arrived: number): string {
-  const squares = `${fmt(found)} square${found === 1 ? "" : "s"}`;
-  if (t < schedule.scanEnd) return `Point ${fmt(Math.max(1, scan.k + 1))} / ${fmt(model.bases.length)} · ${squares}`;
+  const squares = model.pairs ? `count ${fmt(found)}` : `${fmt(found)} square${found === 1 ? "" : "s"}`;
+  const point = `${model.pairs ? "A" : "Point"} ${fmt(Math.max(1, scan.k + 1))} / ${fmt(model.bases.length)}`;
+  if (t < schedule.scanEnd) return `${point} · ${squares}`;
   if (t < schedule.revealEnd) return `Counting ${fmt(arrived)} / ${fmt(model.total)}`;
   return `Answer: ${fmt(model.total)}`;
 }
@@ -807,6 +993,7 @@ function chapters(schedule: Schedule): Chapter[] {
 function trace(scene: Scene, t: number): Trace {
   const { model, schedule, detail } = scene;
   if (model.alt) return altTrace(scene, t);
+  if (model.pairs) return pairsTrace(scene, t);
   const found = lastAtOrBefore(schedule.foundAt, t) + 1;
   if (t >= schedule.scanEnd) return { line: "console.log(total)", vars: { total: found } };
 
@@ -855,6 +1042,29 @@ function altTrace(scene: Scene, t: number): Trace {
   return { line: ALT_CHECK_LINES[Math.max(0, done - 1)]!, vars };
 }
 
+/**
+ * `day-3/day3-2-alt2.ts`: the pair being checked, `count++` right after a
+ * square is found, the result at the end.
+ */
+function pairsTrace(scene: Scene, t: number): Trace {
+  const { model, schedule, detail } = scene;
+  const found = lastAtOrBefore(schedule.foundAt, t) + 1;
+  if (t >= schedule.scanEnd) return { line: "console.log(count)", vars: { count: found } };
+
+  const scan = scanAt(model, schedule, t);
+  if (scan.k < 0) return { line: "let count = 0", vars: { count: 0 } };
+  if (scan.candidate === undefined) return { line: "const [ar, ac] = trees[i]", vars: { i: scan.k, count: found } };
+
+  const j = partnerAt(model, scan.k, scan.candidate)!;
+  const a = model.bases[scan.k]!;
+  const b = model.grid.points[j]!;
+  const vars = { i: scan.k, j, dr: b.row - a.row, dc: b.col - a.col, count: found };
+  const last = found > 0 ? model.squares[found - 1]! : undefined;
+  const justFound = last?.base === scan.k && (detail ? last.candidate === scan.candidate : t - schedule.foundAt[found - 1]! < 0.1);
+  if (justFound) return { line: "count++", vars };
+  return { line: "if (has(br - dc, bc + dr) && has(ar - dc, ac + dr))", vars };
+}
+
 // --- sound -----------------------------------------------------------------------
 
 /** Highest degree of F# major pentatonic a coin reaches, so big squares never get shrill. */
@@ -882,10 +1092,11 @@ function soundCues(model: Day3Model, schedule: Schedule, pace: Pace): SoundCue[]
   });
 
   // The bigger the square, the higher its coin. (The alternative's `n` isn't
-  // the side: a square tilted past 45° has a small `n` and a big `m`.)
+  // the side: a square tilted past 45° has a small `n` and a big `m`. The
+  // second one's `size` and `rotation` are `AB`'s `dc` and `dr`.)
   model.squares.forEach((square, s) => {
     const base = model.bases[square.base]!;
-    const side = model.alt ? Math.round(Math.hypot(square.size, square.rotation)) : square.size;
+    const side = model.alt || model.pairs ? Math.round(Math.hypot(square.size, square.rotation)) : square.size;
     cues.push({
       at: schedule.foundAt[s]!,
       sound: "coin",
@@ -938,11 +1149,11 @@ export default defineVisualization({
       return;
     }
 
-    const pace = PACES[version][part];
     const sized = layout(model, width, height);
     // One step per candidate: its corners can be checked one by one.
-    const detail = !pace.perPoint;
-    const schedule = createSchedule(model, pace, detail);
+    const detail = !PACES[version][part].perPoint;
+    const { pace, schedule } = fitCount(model, PACES[version][part], detail);
+    const autoSpeed = autoSpeedOf(model, schedule, pace);
 
     // Points come row by row, like the bases: each is reached by the first base at or after it.
     const visitedBy = new Int32Array(grid.points.length);
@@ -968,17 +1179,7 @@ export default defineVisualization({
     const timeline: Timeline = {
       duration: schedule.duration,
       draw: (t) => draw(scene, t),
-      autoSpeed(t) {
-        if (t >= schedule.launch0 && t <= schedule.revealEnd) {
-          const launched = (t - schedule.launch0) / schedule.countGap;
-          return Math.min(pace.countSpeed(launched), brake(schedule.revealEnd - t));
-        }
-        if (t < SCAN_START || t > schedule.scanEnd) return 1;
-        const k = Math.max(0, lastAtOrBefore(schedule.starts, t));
-        const into = schedule.sweeps[k]! > 0 ? clamp((t - schedule.starts[k]!) / schedule.sweeps[k]!, 0, 1) : 1;
-        const steps = pace.perPoint ? k + into : schedule.before[k]! + into * model.bases[k]!.candidates;
-        return Math.min(pace.autoSpeed(steps), brake(schedule.scanEnd - t));
-      },
+      autoSpeed,
       chapters: chapters(schedule),
       trace: (t) => trace(scene, t),
       cues: soundCues(model, schedule, pace),

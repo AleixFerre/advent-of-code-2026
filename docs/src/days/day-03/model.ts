@@ -12,6 +12,15 @@
  * the same, but squares are found from other corners. Its bounds also keep
  * every corner on the grid, so it tries exactly the candidates the model keeps.
  *
+ * Part 2's second alternative (`day3-2-alt2.ts`) has no sizes or tilts: it
+ * takes every `#` as `A` and a `#` after it as `B`, as one side of a square.
+ * Turning `AB` by 90° gives the other two corners, `C = B + (-dc, dr)` and
+ * `D = A + (-dc, dr)`. So that every square is found once, `A` has to be its
+ * first corner in reading order: `B` is below it (`dr > 0`) and not to its
+ * right (`dc <= 0`). Its `j` starts at the row after `A`'s and skips `dc > 0`.
+ * Its bases are every `#` and its candidates the `B` whose `C` and `D` are on
+ * the grid.
+ *
  * A square is the base point `p` plus two sides: `v = (rotation, size)` and
  * `w = (size, -rotation)`, as (row, col). Its corners are `p`, `p + v`,
  * `p + v + w` and `p + w`; part 1 is `rotation = 0`.
@@ -53,7 +62,10 @@ export interface Square {
   rotation: number;
   /** Index of the candidate that found it, among its base's candidates. */
   candidate: number;
-  /** `p`, `p + v`, `p + v + w`, `p + w`: the outline, in order. */
+  /**
+   * `p`, `p + v`, `p + v + w`, `p + w`: the outline, in order. With `pairs`,
+   * `A`, `B`, `C`, `D` (`size` and `rotation` are then `AB`'s `dc` and `dr`).
+   */
   corners: [Cell, Cell, Cell, Cell];
 }
 
@@ -66,9 +78,18 @@ export interface Day3Model {
   part: Part;
   /** Part 2's alternative, `day3-2-alt.ts`: `rotation` (its `m`) only goes from 0 up. */
   alt: boolean;
+  /** Part 2's second alternative, `day3-2-alt2.ts`: pairs of `#` (A, B) as a side. */
+  pairs: boolean;
   grid: Grid;
   bases: Base[];
   squares: Square[];
+  /**
+   * With `pairs`, every base's candidates: the `B`, as indices into
+   * `grid.points`, of base `k` are `partners[partnerStart[k]]` up to
+   * `partners[partnerStart[k + 1]]` (not included).
+   */
+  partners?: Int32Array;
+  partnerStart?: Int32Array;
   total: number;
 }
 
@@ -141,7 +162,37 @@ export const CHECK_ORDER: Record<Part, readonly [number, number, number]> = {
 /** The alternative checks `trees[i + n][j - m]`, `trees[i + m][j + n]`, then the opposite corner. */
 export const ALT_CHECK_ORDER: readonly [number, number, number] = [3, 1, 2];
 
-export const checkOrder = (model: Day3Model) => (model.alt ? ALT_CHECK_ORDER : CHECK_ORDER[model.part]);
+/** The second alternative knows `B` is a `#`: it checks `C`, then `D`. */
+export const PAIRS_CHECK_ORDER: readonly [number, number] = [2, 3];
+
+export const checkOrder = (model: Day3Model): readonly number[] =>
+  model.pairs ? PAIRS_CHECK_ORDER : model.alt ? ALT_CHECK_ORDER : CHECK_ORDER[model.part];
+
+/** `A`, `B` and the two corners `AB` turned by 90° leads to: `C = B + (-dc, dr)`, `D = A + (-dc, dr)`. */
+export function pairCorners(a: Cell, b: Cell): [Cell, Cell, Cell, Cell] {
+  const dr = b.row - a.row;
+  const dc = b.col - a.col;
+  return [
+    { row: a.row, col: a.col },
+    { row: b.row, col: b.col },
+    { row: b.row - dc, col: b.col + dr },
+    { row: a.row - dc, col: a.col + dr },
+  ];
+}
+
+/** With `pairs`: the `index`-th `B` of base `k`, as an index into `grid.points`. */
+export function partnerAt(model: Day3Model, k: number, index: number): number | undefined {
+  const { partners, partnerStart } = model;
+  if (!partners || !partnerStart || index < 0) return undefined;
+  const at = partnerStart[k]! + index;
+  return at < partnerStart[k + 1]! ? partners[at] : undefined;
+}
+
+/** With `pairs`: the corners of base `k`'s `index`-th candidate. */
+export function pairCornersAt(model: Day3Model, k: number, index: number): [Cell, Cell, Cell, Cell] | undefined {
+  const b = partnerAt(model, k, index);
+  return b === undefined ? undefined : pairCorners(model.bases[k]!, model.grid.points[b]!);
+}
 
 /** The `index`-th candidate of `base` (sizes ascending, rotations ascending within a size). */
 export function candidateAt(model: Day3Model, base: Cell, index: number): Candidate | undefined {
@@ -155,8 +206,55 @@ export function candidateAt(model: Day3Model, base: Cell, index: number): Candid
   return undefined;
 }
 
-/** `variant` picks an alternative solution of the part: "alt" is `day3-2-alt.ts`. */
+const onGrid = (grid: Grid, c: Cell) => c.row >= 0 && c.row < grid.rows && c.col >= 0 && c.col < grid.cols;
+
+/**
+ * `day3-2-alt2.ts`: every pair of `#` (A, B) with `B` below `A` and not to
+ * its right, kept when `C` and `D` are on the grid.
+ */
+function solvePairs(grid: Grid): Day3Model {
+  const { points } = grid;
+  const bases: Base[] = [];
+  const squares: Square[] = [];
+  const partnerStart = new Int32Array(points.length + 1);
+  const partners: number[] = [];
+
+  points.forEach((a, i) => {
+    const base: Base = { ...a, candidates: 0, firstSquare: squares.length, squareCount: 0 };
+    bases.push(base);
+    partnerStart[i] = partners.length;
+    points.forEach((b, j) => {
+      // `j` starts at the row after A's; `dc > 0` is skipped.
+      if (b.row <= a.row || b.col > a.col) return;
+      const corners = pairCorners(a, b);
+      const [, , c, d] = corners;
+      if (!onGrid(grid, c) || !onGrid(grid, d)) return;
+      if (isPoint(grid, c.row, c.col) && isPoint(grid, d.row, d.col)) {
+        squares.push({ base: i, size: b.col - a.col, rotation: b.row - a.row, candidate: base.candidates, corners });
+        base.squareCount++;
+      }
+      partners.push(j);
+      base.candidates++;
+    });
+  });
+  partnerStart[points.length] = partners.length;
+
+  return {
+    part: 2,
+    alt: false,
+    pairs: true,
+    grid,
+    bases,
+    squares,
+    partners: Int32Array.from(partners),
+    partnerStart,
+    total: squares.length,
+  };
+}
+
+/** `variant` picks an alternative solution of the part: "alt" is `day3-2-alt.ts`, "alt2" `day3-2-alt2.ts`. */
 export function solve(grid: Grid, part: Part, variant?: string): Day3Model {
+  if (part === 2 && variant === "alt2") return solvePairs(grid);
   const alt = part === 2 && variant === "alt";
   const bases: Base[] = [];
   const squares: Square[] = [];
@@ -181,5 +279,5 @@ export function solve(grid: Grid, part: Part, variant?: string): Day3Model {
     }
   }
 
-  return { part, alt, grid, bases, squares, total: squares.length };
+  return { part, alt, pairs: false, grid, bases, squares, total: squares.length };
 }
