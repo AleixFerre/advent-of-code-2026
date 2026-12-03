@@ -1,5 +1,5 @@
 ---
-import { CRITERIA, type Criterion, type Standing } from "../../domain/review";
+import type { Standing } from "../../domain/review";
 import { rankingUrl } from "../routes";
 import Avatar from "./Avatar.astro";
 import Place from "./Place.astro";
@@ -12,51 +12,35 @@ interface Props {
 const { standings } = Astro.props;
 const ordinal = (n: number) => `${n}${n === 1 ? "st" : n === 2 ? "nd" : n === 3 ? "rd" : "th"}`;
 const summary = standings.map((row) => `${ordinal(row.rank)} ${row.author.name}, ${row.average.toFixed(1)} out of 10`).join("; ");
-// One word each, so two fit side by side in the narrow column.
-const SHORT_LABEL: Record<Criterion, string> = {
-  correctness: "Correctness",
-  readability: "Readability",
-  performance: "Performance",
-  idiomatic: "Idiomatic",
-};
+const parts = Math.max(...standings.map((row) => row.parts));
 const pct = (score: number) => `${Math.max(0, Math.min(10, score)) * 10}%`;
 ---
 
 <a class="ranking" href={rankingUrl()} aria-label={`General ranking: ${summary}. Open the ranking`}>
-  <span class="eyebrow">General ranking</span>
+  <span class="heading">
+    <span class="eyebrow">General ranking</span>
+    <span class="over">{`Average over ${parts} reviewed ${parts === 1 ? "part" : "parts"}`}</span>
+  </span>
+
   <ol class="rows" aria-hidden="true">
     {
       standings.map((row) => (
         <li class:list={{ first: row.rank === 1 }}>
-          <span class="head">
-            <span class="place">
-              <Place rank={row.rank} size={26} />
-            </span>
-            <Avatar author={row.author} size={36} />
-            <span class="who">
-              <span class="name">{row.author.name}</span>
-              <span class="wins">{`${row.wins} ${row.wins === 1 ? "win" : "wins"}`}</span>
-            </span>
-            <span class="note">
-              {row.average.toFixed(1)}
-              <small>/10</small>
-            </span>
+          <span class="place">
+            <Place rank={row.rank} size={24} />
           </span>
-          <span class="meters">
-            {CRITERIA.map((c) => (
-              <span class="meter">
-                <span class="label">{SHORT_LABEL[c]}</span>
-                <span class="value">{row.criteria[c].toFixed(1)}</span>
-                <span class="track">
-                  <span class="fill" style={`width: ${pct(row.criteria[c])}`} />
-                </span>
-              </span>
-            ))}
+          <Avatar author={row.author} size={row.rank === 1 ? 40 : 32} />
+          <span class="name">{row.author.name}</span>
+          <span class="wins">{`${row.wins} ${row.wins === 1 ? "win" : "wins"}`}</span>
+          <span class="note">{row.average.toFixed(1)}</span>
+          <span class="track">
+            <span class="fill" style={`width: ${pct(row.average)}`} />
           </span>
         </li>
       ))
     }
   </ol>
+
   <span class="open">
     Open ranking
     <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
@@ -66,13 +50,14 @@ const pct = (score: number) => `${Math.max(0, Math.min(10, score)) * 10}%`;
 </a>
 
 <style>
-  /* A column as tall as the latest day beside it: the standings share its
-     height, and each shows its four criteria when there is room for them. */
+  /* A column as tall as the latest day beside it: a plain leaderboard at the
+     top, the button at the bottom. The per-criterion detail lives on the
+     ranking page. */
   .ranking {
     min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 20px;
     padding: 24px 20px;
     background: var(--surface);
     border: 1px solid var(--border);
@@ -89,161 +74,121 @@ const pct = (score: number) => `${Math.max(0, Math.min(10, score)) * 10}%`;
     box-shadow: 0 0 0 3px var(--ink-tint);
   }
 
+  .heading {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .over {
+    font-size: 13px;
+    color: var(--faint);
+  }
+
   .rows {
-    flex: 1 1 0;
-    min-height: 0;
     margin: 0;
     padding: 0;
     list-style: none;
     display: flex;
     flex-direction: column;
-    gap: 8px;
   }
 
-  /* Each standing takes an equal share of the column; its height decides,
-     through the container query below, whether the criteria fit. */
+  /* Place, avatar, name over wins, note; the bar under the name and note. */
   li {
-    flex: 1 1 0;
-    min-height: 58px;
-    container: standing / size;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 12px;
-    padding: 10px 12px;
-    border-radius: var(--radius-sm);
-    background: var(--surface-alt);
-  }
-
-  li.first {
-    background: var(--ink-tint);
-  }
-
-  .head {
-    display: flex;
+    display: grid;
+    grid-template-columns: 28px 40px minmax(0, 1fr) auto;
+    grid-template-areas:
+      "place avatar name note"
+      "place avatar wins note"
+      ". . track track";
     align-items: center;
-    gap: 10px;
+    column-gap: 10px;
+    padding: 14px 0;
+  }
+
+  li + li {
+    border-top: 1px solid var(--border);
+  }
+
+  li:first-child {
+    padding-top: 0;
   }
 
   .place {
-    flex: none;
+    grid-area: place;
     display: flex;
     justify-content: center;
-    min-width: 28px;
   }
 
-  .who {
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    line-height: 1.3;
+  li > :global(.avatar) {
+    grid-area: avatar;
+    justify-self: center;
   }
 
   .name {
+    grid-area: name;
+    align-self: end;
     font-weight: 600;
+    line-height: 1.25;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .wins {
+    grid-area: wins;
+    align-self: start;
     font-size: 12px;
+    line-height: 1.3;
     color: var(--faint);
     white-space: nowrap;
   }
 
   .note {
-    margin-left: auto;
+    grid-area: note;
     font-family: var(--font-display);
-    font-size: 20px;
+    font-size: 18px;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-  }
-
-  .note small {
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--faint);
-  }
-
-  /* --- criteria: one hue, the value written beside its name ------------- */
-
-  .meters {
-    display: none;
-    grid-template-columns: 1fr 1fr;
-    gap: 10px 14px;
-  }
-
-  /* Two by two: name and value over the bar. */
-  .meter {
-    min-width: 0;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas:
-      "label value"
-      "track track";
-    align-items: center;
-    gap: 4px 6px;
-  }
-
-  @container standing (min-height: 6.75rem) {
-    .meters {
-      display: grid;
-    }
-  }
-
-  /* Tall enough for one per line: name, bar, value, like the ranking page. */
-  @container standing (min-height: 8.5rem) {
-    .meters {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 9px;
-    }
-
-    .meter {
-      grid-template-columns: 5.6rem minmax(0, 1fr) 2em;
-      grid-template-areas: "label track value";
-      gap: 8px;
-    }
-
-    .value {
-      text-align: right;
-    }
-  }
-
-  .label {
-    grid-area: label;
-    font-size: 11.5px;
-    line-height: 1.2;
     color: var(--muted);
-  }
-
-  .value {
-    grid-area: value;
-    font-family: var(--font-mono);
-    font-size: 11.5px;
-    line-height: 1.2;
-    font-variant-numeric: tabular-nums;
-    color: var(--text);
   }
 
   .track {
     grid-area: track;
-    height: 5px;
-    border-radius: 3px;
-    background: var(--surface);
+    height: 4px;
+    margin-top: 10px;
+    border-radius: 2px;
+    background: var(--surface-alt);
     overflow: hidden;
   }
 
   .fill {
     display: block;
     height: 100%;
-    border-radius: 3px;
+    border-radius: 2px;
+    background: var(--ink-soft);
+  }
+
+  /* The leader stands out by size and colour alone. */
+  li.first .name {
+    font-size: 17px;
+  }
+
+  li.first .note {
+    font-size: 24px;
+    color: var(--text);
+  }
+
+  li.first .fill {
     background: var(--accent);
   }
 
   /* --- button ------------------------------------------------------------- */
 
-  /* Same button as the latest day's "Open Day N". */
+  /* Same button as the latest day's "Open Day N", pinned to the bottom. */
   .open {
     flex: none;
+    margin-top: auto;
     align-self: flex-start;
     display: inline-flex;
     align-items: center;
@@ -265,22 +210,35 @@ const pct = (score: number) => `${Math.max(0, Math.min(10, score)) * 10}%`;
   }
 
   /* Stacked under the latest day: full width, so the standings sit side by
-     side at their natural height, criteria always shown. */
+     side instead of in a long list. */
   @media (max-width: 1100px) {
     .rows {
-      flex: none;
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+      align-items: end;
+      gap: 20px 28px;
     }
 
-    li {
-      flex: none;
-      container-type: normal;
-      justify-content: flex-start;
+    li,
+    li:first-child {
+      padding: 0;
     }
 
-    .meters {
-      display: grid;
+    li + li {
+      border-top: none;
+    }
+  }
+
+  @media (max-width: 560px) {
+    .rows {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 0;
+    }
+
+    li + li {
+      padding-top: 14px;
+      margin-top: 14px;
+      border-top: 1px solid var(--border);
     }
   }
 </style>
