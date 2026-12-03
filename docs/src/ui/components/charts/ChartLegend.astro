@@ -1,0 +1,90 @@
+---
+/**
+ * A chart's legend: each member's avatar and name keyed by their colour, as
+ * the chart draws them (a line or a dot), and the reference's tick if shown.
+ * Hovering or focusing an entry fades everyone else's marks (`chart-highlight.ts`).
+ */
+import type { Author } from "../../../domain/author";
+import { REFERENCE_COLOR, seriesColor, seriesKey } from "../../chart-colors";
+import Avatar from "../Avatar.astro";
+
+interface Props {
+  authors: readonly Author[];
+  mark: "line" | "dot";
+  /** Adds the reference solution's tick. */
+  reference?: boolean;
+}
+
+const { authors, mark, reference = false } = Astro.props;
+---
+
+<ul class="legend">
+  {
+    authors.map((author) => (
+      <li tabindex="0" data-series={seriesKey(author)}>
+        <span class:list={["key", mark]} style={`--c: ${seriesColor(author)}`} aria-hidden="true" />
+        <Avatar author={author} size={18} />
+        {author.name}
+      </li>
+    ))
+  }
+  {
+    reference && (
+      <li tabindex="0" data-series="reference">
+        <span class="key tick" style={`--c: ${REFERENCE_COLOR}`} aria-hidden="true" />
+        Reference
+      </li>
+    )
+  }
+</ul>
+
+<style>
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px 16px;
+    margin: 12px 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 4px;
+    border-radius: 6px;
+    cursor: default;
+    outline: none;
+  }
+
+  li:focus-visible {
+    box-shadow: 0 0 0 2px var(--accent);
+  }
+
+  .key {
+    flex: none;
+    background: var(--c);
+  }
+
+  .line {
+    width: 16px;
+    height: 2px;
+    border-radius: 1px;
+  }
+
+  .dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+  }
+
+  .tick {
+    width: 2px;
+    height: 14px;
+    border-radius: 1px;
+  }
+</style>

@@ -1,0 +1,179 @@
+---
+/**
+ * Run times: a row per reviewed part, each member's median time on the real
+ * input as a dot and the reference's as a tick, on a log scale (times go from
+ * a fraction of a millisecond to half a second). Hovering or focusing a row
+ * lists its times, fastest first.
+ */
+import { TEAM, type Author } from "../../../domain/author";
+import { decades, timesSlower } from "../../../domain/ranking-charts";
+import { formatTime, type ReviewedPart } from "../../../domain/review";
+import { REFERENCE_COLOR, seriesColor, seriesKey, tipData } from "../../chart-colors";
+import ChartLegend from "./ChartLegend.astro";
+
+interface Props {
+  parts: readonly ReviewedPart[];
+  /** In the legend's order. */
+  authors: readonly Author[];
+}
+
+const { parts, authors } = Astro.props;
+
+const teamOrder = [...authors].sort(
+  (a, b) => TEAM.findIndex((m) => m.name === a.name) - TEAM.findIndex((m) => m.name === b.name),
+);
+const timeOf = (part: ReviewedPart, author: Author) =>
+  part.ranking.find((entry) => entry.author.name === author.name)?.review.timeMs;
+const rows = parts.map((part) => ({
+  part,
+  reference: part.reference?.review.timeMs,
+  times: teamOrder.map((author, k) => ({ author, k, ms: timeOf(part, author) })),
+}));
+const all = rows.flatMap(({ reference, times }) => [reference, ...times.map((t) => t.ms)]).filter((ms) => ms !== undefined);
+
+const W = 960;
+const PAD_LEFT = 84;
+const PAD_RIGHT = 20;
+const TOP = 6;
+const ROW = 36;
+const OFFSET = 6;
+const plotBottom = TOP + rows.length * ROW;
+const H = plotBottom + 26;
+const ticks = all.length > 0 ? decades(Math.min(...all), Math.max(...all)) : [1, 10];
+const lo = Math.log10(ticks[0]!);
+const hi = Math.log10(ticks.at(-1)!);
+const x = (ms: number) => PAD_LEFT + ((Math.log10(ms) - lo) / (hi - lo)) * (W - PAD_LEFT - PAD_RIGHT);
+const cy = (i: number) => TOP + ROW * (i + 0.5);
+const dy = (k: number) => (k - (teamOrder.length - 1) / 2) * OFFSET;
+
+const languageOf = (part: ReviewedPart, author: Author) =>
+  part.ranking.find((entry) => entry.author.name === author.name)?.review.language === "java" ? " (Java)" : "";
+
+const tips = rows.map(({ part, reference, times }) => {
+  const entries = [
+    ...times.flatMap(({ author, ms }) =>
+      ms === undefined
+        ? []
+        : [
+            {
+              ms,
+              color: seriesColor(author),
+              label: `${author.name}${languageOf(part, author)}${reference ? ` · ${timesSlower(ms, reference)} the reference` : ""}`,
+            },
+          ],
+    ),
+    ...(reference ? [{ ms: reference, color: REFERENCE_COLOR, label: "Reference" }] : []),
+  ].sort((a, b) => a.ms - b.ms);
+  const title = `Day ${part.day} · Part ${part.part}`;
+  return {
+    data: tipData({ title, rows: entries.map(({ ms, color, label }) => ({ color, value: formatTime(ms), label })) }),
+    label: `${title}: ${entries.map(({ ms, label }) => `${label.split(" · ")[0]} ${formatTime(ms)}`).join("; ")}`,
+  };
+});
+---
+
+<figure class="chart" data-chart>
+  <div class="plot">
+    <svg viewBox={`0 0 ${W} ${H}`} role="group" aria-label="Run time of each solution, log scale">
+      {
+        rows.map(({ part }, i) => (
+          <g class="hit" tabindex="0" data-tip={tips[i]!.data} aria-label={tips[i]!.label}>
+            <rect x={0} y={cy(i) - ROW / 2} width={W} height={ROW} rx="6" />
+            <text class="row-label" x={PAD_LEFT - 12} y={cy(i) + 4} text-anchor="end">
+              Day {part.day} · P{part.part}
+            </text>
+          </g>
+        ))
+      }
+
+      {
+        ticks.map((tick) => (
+          <g class="grid">
+            <line x1={x(tick)} x2={x(tick)} y1={TOP} y2={plotBottom} />
+            <text x={x(tick)} y={plotBottom + 18} text-anchor="middle">
+              {formatTime(tick)}
+            </text>
+          </g>
+        ))
+      }
+
+      <g class="marks">
+        {rows.map(({ reference }, i) => reference && <line class="ref" data-series="reference" stroke={REFERENCE_COLOR} x1={x(reference)} x2={x(reference)} y1={cy(i) - 11} y2={cy(i) + 11} />)}
+        {
+          rows.flatMap(({ times }, i) =>
+            times.map(({ author, k, ms }) => ms !== undefined && <circle data-series={seriesKey(author)} cx={x(ms)} cy={cy(i) + dy(k)} r="5" fill={seriesColor(author)} />),
+          )
+        }
+      </g>
+    </svg>
+  </div>
+  <ChartLegend authors={authors} mark="dot" reference={rows.some((row) => row.reference !== undefined)} />
+
+</figure>
+
+<style>
+  .chart {
+    position: relative;
+    margin: 0;
+  }
+
+  .plot {
+    overflow-x: auto;
+  }
+
+  svg {
+    display: block;
+    width: 100%;
+    min-width: 560px;
+    height: auto;
+    font-family: var(--font-body);
+    font-size: 12px;
+  }
+
+  .grid line {
+    stroke: var(--border);
+    stroke-width: 1;
+  }
+
+  .grid text,
+  .row-label {
+    fill: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .hit {
+    outline: none;
+  }
+
+  .hit rect {
+    fill: transparent;
+  }
+
+  .hit:hover rect,
+  .hit:focus-visible rect {
+    fill: var(--surface-alt);
+  }
+
+  .hit:hover .row-label,
+  .hit:focus-visible .row-label {
+    fill: var(--text);
+  }
+
+  .marks {
+    pointer-events: none;
+  }
+
+  .grid {
+    pointer-events: none;
+  }
+
+  .ref {
+    stroke-width: 2;
+    stroke-linecap: round;
+  }
+
+  .marks circle {
+    stroke: var(--surface);
+    stroke-width: 2;
+  }
+</style>

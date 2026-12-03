@@ -3,7 +3,11 @@ import { catalog } from "../container";
 import { YEAR } from "../domain/calendar";
 import { authorSlug } from "../domain/day-view";
 import { CRITERIA, CRITERION_LABEL, formatTime, reviewedParts, standings } from "../domain/review";
+import { referenceCriteria } from "../domain/ranking-charts";
 import Avatar from "../ui/components/Avatar.astro";
+import PlaceRace from "../ui/components/charts/PlaceRace.astro";
+import SpeedChart from "../ui/components/charts/SpeedChart.astro";
+import StrengthsChart from "../ui/components/charts/StrengthsChart.astro";
 import Place from "../ui/components/Place.astro";
 import Layout from "../ui/layouts/Layout.astro";
 import { dayUrl } from "../ui/routes";
@@ -25,9 +29,7 @@ const pct = (score: number) => `${Math.max(0, Math.min(10, score)) * 10}%`;
     <header class="intro">
       <h1>General ranking</h1>
       <p>
-        Every solution is scored out of 10 on four criteria: correctness and robustness, readability, performance and
-        how idiomatic it is in its own language (TypeScript, or Java for Joel, whose original Java is what gets judged).{" "}
-        {`Its note is their mean, and the standing is the mean of all of a member's notes across ${parts.length} reviewed parts.`}
+        {`Each solution gets a score out of 10 for correctness, readability, performance and idiomatic code. The ranking averages them over ${parts.length} reviewed parts.`}
       </p>
     </header>
 
@@ -71,6 +73,28 @@ const pct = (score: number) => `${Math.max(0, Math.min(10, score)) * 10}%`;
             </li>
           ))}
         </ol>
+      )
+    }
+
+    {
+      parts.length > 0 && (
+        <div class="charts">
+          <section class="chart-card" aria-labelledby="race">
+            <h2 id="race">Place race</h2>
+            <p class="sub">Everyone's place in each reviewed part.</p>
+            <PlaceRace parts={parts} authors={authors} />
+          </section>
+          <section class="chart-card" aria-labelledby="strengths">
+            <h2 id="strengths">Strengths</h2>
+            <p class="sub">Mean score on each criterion, out of 10.</p>
+            <StrengthsChart table={table} reference={referenceCriteria(parts)} />
+          </section>
+          <section class="chart-card" aria-labelledby="speed">
+            <h2 id="speed">Speed</h2>
+            <p class="sub">Median run time on the real input, log scale. Java is timed after a JIT warm‑up.</p>
+            <SpeedChart parts={parts} authors={authors} />
+          </section>
+        </div>
       )
     }
 
@@ -142,12 +166,6 @@ const pct = (score: number) => `${Math.max(0, Math.min(10, score)) * 10}%`;
               </tfoot>
             </table>
           </div>
-          <p class="method">
-            Correctness was checked on the puzzle examples, on random inputs against a brute-force answer and on edge
-            cases (trailing newline, Windows line endings, missing colours). Times are the median of 25 runs on the real
-            input, file reading included: TypeScript with Bun, Java on JDK 21 after a JIT warm-up (JVM start-up left
-            out). Each day's Review tab has the details, pros and cons.
-          </p>
         </section>
       )
     }
@@ -175,6 +193,7 @@ const pct = (score: number) => `${Math.max(0, Math.min(10, score)) * 10}%`;
     margin: 0;
     max-width: 46rem;
     color: var(--muted);
+    text-wrap: balance;
   }
 
   .empty {
@@ -438,10 +457,93 @@ const pct = (score: number) => `${Math.max(0, Math.min(10, score)) * 10}%`;
     font-weight: 600;
   }
 
-  .method {
-    margin: 14px 0 0;
+  /* --- charts --------------------------------------------------------------- */
+
+  /* One chart per row: each grows with the days on its own, without leaving the others blank beside it. */
+  .charts {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .chart-card {
+    min-width: 0;
+    padding: 20px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+
+  .chart-card h2 {
+    margin-bottom: 2px;
+  }
+
+  .sub {
+    margin: 0 0 14px;
     font-size: 13px;
     color: var(--muted);
+  }
+
+  /* A legend entry hovered or focused (`chart-highlight.ts`): everyone else steps back. */
+  .chart-card :global([data-series]) {
+    transition: opacity 0.15s;
+  }
+
+  .chart-card :global([data-series].faded) {
+    opacity: 0.15;
+  }
+
+  .chart-card :global(.legend [data-series].faded) {
+    opacity: 0.45;
+  }
+
+  /* The tooltip `chart-tooltip.ts` adds to each chart: values lead, names follow. */
+  .chart-card :global(.chart-tip) {
+    position: absolute;
+    z-index: 3;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    background: var(--text);
+    color: var(--surface);
+    font-size: 12px;
+    line-height: 1.35;
+    white-space: nowrap;
+    pointer-events: none;
+    box-shadow: 0 6px 20px rgb(30 27 46 / 0.18);
+  }
+
+  .chart-card :global(.chart-tip[hidden]) {
+    display: none;
+  }
+
+  .chart-card :global(.tip-title) {
+    margin-bottom: 2px;
+    font-weight: 600;
+    opacity: 0.7;
+  }
+
+  .chart-card :global(.tip-row) {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .chart-card :global(.tip-key) {
+    flex: none;
+    width: 12px;
+    height: 2px;
+    border-radius: 1px;
+  }
+
+  .chart-card :global(.tip-row b) {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .chart-card :global(.tip-row span:last-child) {
+    opacity: 0.75;
   }
 
   @media (max-width: 760px) {
@@ -450,3 +552,8 @@ const pct = (score: number) => `${Math.max(0, Math.min(10, score)) * 10}%`;
     }
   }
 </style>
+
+<script>
+  import "../ui/chart-tooltip";
+  import "../ui/chart-highlight";
+</script>

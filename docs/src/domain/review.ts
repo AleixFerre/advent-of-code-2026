@@ -119,14 +119,18 @@ export interface ReviewedPart {
   day: number;
   part: Part;
   ranking: RankedSolution[];
+  /** The reference solution, if reviewed: measured against, never ranked. */
+  reference?: Omit<RankedSolution, "rank">;
 }
 
 /** Every reviewed part of the given days, in day and part order. */
 export function reviewedParts(days: readonly { number: number; review?: DayReview }[]): ReviewedPart[] {
   return days.flatMap(({ number, review }) =>
-    PARTS.flatMap((part) => {
+    PARTS.flatMap((part): ReviewedPart[] => {
       const partReview = review?.[part];
-      return partReview ? [{ day: number, part, ranking: rankPart(partReview) }] : [];
+      if (!partReview) return [];
+      const reference = referenceOf(partReview);
+      return [{ day: number, part, ranking: rankPart(partReview), ...(reference ? { reference } : {}) }];
     }),
   );
 }
