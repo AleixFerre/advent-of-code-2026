@@ -67,7 +67,7 @@ function referenceAlt(file: string): number {
   return res;
 }
 
-/** `day-3/day3-2-joel.ts`, minus the file reading. */
+/** Every square counted once from a pair of its corners: an independent cross-check of part 2's total. */
 function referencePairs(file: string): number {
   const grid = file.split("\n");
   const has = (r: number, c: number) => grid[r]?.[c] === "#";
