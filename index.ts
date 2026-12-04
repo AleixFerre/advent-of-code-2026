@@ -22,6 +22,8 @@ import { day3_2 } from './day-3/day3-2-aleix';
 import { day3_2_alt } from './day-3/day3-2-arnau';
 import { day3_2_alt2 } from './day-3/day3-2-joel';
 import { day3_2_reference } from './day-3/day3-2-reference';
+import { day4 } from './day-4/day4-1-aleix';
+import { day4_2 } from './day-4/day4-2-aleix';
 
 const daysFunctions: Function[][] = [
   [
@@ -54,6 +56,7 @@ const daysFunctions: Function[][] = [
     day3_reference,
     day3_2_reference,
   ],
+  [day4, day4_2],
 ];
 
 const dayStr = Bun.env.DAY!;
