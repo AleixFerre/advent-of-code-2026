@@ -62,6 +62,10 @@ export function createDay(number: number, meta: DayMeta, assets: DayAssets): Day
   };
 }
 
+/**
+ * Line endings as `\n`, and no newline at the end: shaped like the real
+ * puzzle inputs, which the solutions read without trimming.
+ */
 export function normalizeInput(raw: string): string {
-  return raw.replace(/\r\n/g, "\n");
+  return raw.replace(/\r\n/g, "\n").replace(/\n+$/, "");
 }

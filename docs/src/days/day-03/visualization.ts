@@ -18,7 +18,11 @@
  * like the `&&` does. On the random input each point's candidates are swept
  * in one go.
  *
- * Candidates with a corner off the grid fail on `undefined` straight away, so
+ * `day3-1-aleix.ts` and `day3-2-aleix.ts` have no bounds: the probe grows to
+ * the row's width (and in part 2 spins from `-size` to `size - 1`) wherever
+ * that takes it, off the grid too, where a corner reads `undefined` and fails
+ * the `&&`. The other solutions'
+ * candidates with a corner off the grid fail on `undefined` straight away, so
  * they take no time (see `model.ts`).
  *
  * Part 1's alternatives are the same sweep: Arnau's (`day3-1-arnau.ts`) and Joel's
@@ -61,12 +65,12 @@ import {
   checkOrder,
   cornersOf,
   isPoint,
-  maxSize,
   pairCornersAt,
   parseGrid,
   partnerAt,
-  rotationRange,
+  sizeLimit,
   solve,
+  tiltRange,
   type Cell,
   type Day3Model,
 } from "./model";
@@ -462,7 +466,9 @@ function drawLabel(scene: Scene, text: string, x: number, y: number, align: "lef
   const { ctx, theme } = scene;
   ctx.font = `10px ${theme.font}`;
   const w = ctx.measureText(text).width + 8;
-  const left = align === "left" ? x : align === "right" ? x - w : x - w / 2;
+  // Kept on the canvas: the unbounded probe's corners can be far off it.
+  const left = clamp(align === "left" ? x : align === "right" ? x - w : x - w / 2, 2, scene.width - w - 2);
+  y = clamp(y, 9, scene.height - 9);
   ctx.globalAlpha = 0.85;
   ctx.fillStyle = theme.surface;
   ctx.beginPath();
@@ -476,8 +482,9 @@ function drawLabel(scene: Scene, text: string, x: number, y: number, align: "lef
 }
 
 /**
- * The ranges the probe sweeps from this pivot: the biggest square that still
- * fits on the grid (where `size` stops), and in part 2 the squares at the
+ * The ranges the probe sweeps from this pivot: the biggest square it tries
+ * (where `size` stops: the edge of the grid, or past it when the loops have
+ * no bounds), and in part 2 the squares at the
  * lowest and highest `rotation` of the current size, with the fan between
  * them and the track the `(i + rotation, j + size)` corner runs along.
  */
@@ -488,7 +495,7 @@ function drawRanges(scene: Scene, base: Cell, size: number, rotation: number) {
   const py = cy(scene, base);
 
   // Max size: the square at rotation 0, the one every size grows towards.
-  const max = maxSize(model.grid, base);
+  const max = sizeLimit(model, base);
   const big = cornersOf(base, max, 0);
   ctx.strokeStyle = theme.muted;
   ctx.globalAlpha = 0.75;
@@ -504,7 +511,7 @@ function drawRanges(scene: Scene, base: Cell, size: number, rotation: number) {
   if (model.part === 1) return;
 
   // Rotation range of this size.
-  const [lo, hi] = rotationRange(model.grid, base, size, model.part, model.alt);
+  const [lo, hi] = tiltRange(model, base, size);
   const top = cornersOf(base, size, lo)[1];
   const bottom = cornersOf(base, size, hi)[1];
   const tx = cx(scene, top);
@@ -645,6 +652,8 @@ function drawPoints(scene: Scene, k: number) {
   }
 }
 
+const onGrid = (grid: Day3Model["grid"], c: Cell) => c.row >= 0 && c.row < grid.rows && c.col >= 0 && c.col < grid.cols;
+
 type CheckState = "pending" | "hit" | "miss" | "skipped";
 
 /** What each of `makesSquare`'s three checks shows `local` of the way into a candidate. */
@@ -691,6 +700,9 @@ function drawProbe(scene: Scene, corners: readonly Cell[], local: number) {
         ctx.arc(x, y, cell * 0.36, 0, Math.PI * 2);
         ctx.stroke();
       } else if (state === "miss") {
+        // Off the grid: the row or the cell is `undefined` (Joel's set just doesn't have it).
+        const off = model.pairs && model.variant === "joel" ? "not in set" : "undefined";
+        if (!onGrid(model.grid, c)) drawLabel(scene, off, x, y - cell * 0.36, "center", theme.muted);
         const d = cell * 0.16;
         ctx.strokeStyle = theme.muted;
         ctx.lineWidth = 2;

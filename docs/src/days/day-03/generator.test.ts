@@ -129,6 +129,8 @@ describe("day 3 model", () => {
         expect(candidateAt(model, base, square.candidate)).toEqual({ size: square.size, rotation: square.rotation });
         expect(cornersOf(base, square.size, square.rotation)).toEqual(square.corners);
       }
+      // `day3-1-aleix.ts` and `day3-2-aleix.ts` try candidates off the grid too (see below).
+      if (!model.bounded) continue;
       // Every candidate of every base is on the grid.
       for (const base of model.bases) {
         for (let k = 0; k < base.candidates; k++) {
@@ -143,6 +145,48 @@ describe("day 3 model", () => {
         expect(candidateAt(model, base, base.candidates)).toBeUndefined();
       }
     }
+  });
+
+  test("part 2's candidates are day3-2-aleix.ts's loops, corners off the grid included", () => {
+    const model = solve(parseGrid(sample), 2);
+    expect(model.bounded).toBe(false);
+    const { rows, cols } = model.grid;
+    let offGrid = 0;
+    for (const base of model.bases) {
+      // `for (size = 1; size < table[i].length; size++)`, `for (rotation = -size; rotation < size; rotation++)`.
+      const expected: { size: number; rotation: number }[] = [];
+      for (let size = 1; size < cols; size++) {
+        for (let rotation = -size; rotation < size; rotation++) expected.push({ size, rotation });
+      }
+      expect(base.candidates).toBe(expected.length);
+      expected.forEach((c, k) => expect(candidateAt(model, base, k)).toEqual(c));
+      expect(candidateAt(model, base, base.candidates)).toBeUndefined();
+      for (const { size, rotation } of expected) {
+        const off = cornersOf(base, size, rotation).some((c) => c.row < 0 || c.row >= rows || c.col < 0 || c.col >= cols);
+        if (off) offGrid++;
+      }
+    }
+    expect(offGrid).toBeGreaterThan(0);
+    // The other solutions keep to the grid.
+    for (const variant of ["arnau", "joel", "reference"]) expect(solve(parseGrid(sample), 2, variant).bounded).toBe(true);
+  });
+
+  test("part 1's candidates are day3-1-aleix.ts's loop, corners off the grid included", () => {
+    const model = solve(parseGrid(sample), 1);
+    expect(model.bounded).toBe(false);
+    const { rows, cols } = model.grid;
+    let offGrid = 0;
+    for (const base of model.bases) {
+      // `for (size = 1; size < table[i].length; size++)`.
+      expect(base.candidates).toBe(cols - 1);
+      for (let size = 1; size < cols; size++) {
+        expect(candidateAt(model, base, size - 1)).toEqual({ size, rotation: 0 });
+        if (base.row + size >= rows || base.col + size >= cols) offGrid++;
+      }
+      expect(candidateAt(model, base, base.candidates)).toBeUndefined();
+    }
+    expect(offGrid).toBeGreaterThan(0);
+    for (const variant of ["arnau", "joel", "reference"]) expect(solve(parseGrid(sample), 1, variant).bounded).toBe(true);
   });
 
   test("the alternative finds the same squares from other corners", () => {
@@ -219,17 +263,14 @@ describe("day 3 model", () => {
     expect(new Set(counts.keys())).toEqual(new Set(solve(grid, 2).squares.map((s) => key(s.corners))));
   });
 
-  test("the second alternative's candidates are every other `#` whose C and D land on the grid", () => {
+  test("the second alternative's candidates are every other `#`, C and D off the grid included", () => {
     const grid = parseGrid(sample);
     const model = solve(grid, 2, "joel");
     const on = (c: { row: number; col: number }) => c.row >= 0 && c.row < grid.rows && c.col >= 0 && c.col < grid.cols;
+    // Some pairs it tries lead off the grid.
+    expect(model.bases.some((a, k) => grid.points.some((b, j) => j !== k && !pairCorners(a, b).every(on)))).toBe(true);
     model.bases.forEach((a, k) => {
-      const expected = grid.points
-        .map((_, j) => j)
-        .filter((j) => {
-          const b = grid.points[j]!;
-          return j !== k && pairCorners(a, b).every(on);
-        });
+      const expected = grid.points.map((_, j) => j).filter((j) => j !== k);
       expect(a.candidates).toBe(expected.length);
       expected.forEach((j, index) => expect(partnerAt(model, k, index)).toBe(j));
     });

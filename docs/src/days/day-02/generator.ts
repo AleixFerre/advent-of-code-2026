@@ -14,5 +14,5 @@ export const SHAPE = {
 export default defineGenerator((rng) => {
   // One of each colour, the rest at random, then shuffled.
   const moves = Array.from({ length: SHAPE.total }, (_, i) => (i < AMOUNT ? i : rng.int(0, AMOUNT - 1)));
-  return rng.shuffle(moves).map((color) => COLORS[color]).join("") + "\n";
+  return rng.shuffle(moves).map((color) => COLORS[color]).join("");
 });

@@ -41,5 +41,5 @@ export default defineGenerator((rng) => {
   }
 
   const numbers = values.flatMap((value, i) => Array<number>(counts[i]!).fill(value));
-  return rng.shuffle(numbers).join("\n") + "\n";
+  return rng.shuffle(numbers).join("\n");
 });

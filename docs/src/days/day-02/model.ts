@@ -16,8 +16,17 @@
  *   that way, every move but one is a full turn and the needle ends on the
  *   first colour after red that appears, `1 + edgecase` sectors from red:
  *   `(n − 1) × 6 + 1 + edgecase`.
+ * - Part 2's reference (`day2-2-reference.ts`) reads the program once, keeping
+ *   the `lowest` colour after red, and prints `n × 6 − (6 − lowest)`: the same
+ *   number, as every move a lap minus what the jumps fall short.
+ * - Joel's part 2 (`day2-2-joel.java`) neither counts nor orders: it plays the
+ *   robot move by move. From the current colour it asks the string for the
+ *   same colour (ranking 1, a full turn), else the one 5 sectors on, then 4...
+ *   (`charAtMaxDistanceAtRanking`), deletes the first one `indexOf` finds and
+ *   moves there, until the string is empty.
  *
- * Mirrors `day-2/day2-1-aleix.ts`, `day-2/day2-2-aleix.ts` and `day-2/day2-2-arnau.ts`.
+ * Mirrors `day-2/day2-1-aleix.ts`, `day-2/day2-2-aleix.ts`, `day-2/day2-2-arnau.ts`,
+ * `day-2/day2-2-reference.ts` and `day-2/day2-2-joel.java`.
  */
 import type { Part } from "../../domain/day";
 
@@ -148,9 +157,60 @@ export interface Alt {
   edgecase: number;
 }
 
+/**
+ * The reference's part 2, `day2-2-reference.ts`: one pass over the program
+ * keeping `lowest`, the smallest colour after red (`LAP`, 6, while there is none).
+ */
+export interface LowestPass {
+  /** `program.length`. */
+  n: number;
+  /** For each colour of the program: `lowest` once its `if` has run. */
+  lowestAfter: number[];
+  lowest: number;
+}
+
+/**
+ * One look of Joel's `for (ranking ...)`:
+ * `instructions.indexOf(charAtMaxDistanceAtRanking(current, ranking))`.
+ */
+export interface RankProbe {
+  ranking: number;
+  /** The colour asked for, `ranking − 1` sectors behind the current one (ranking 1 is the same colour). */
+  color: number;
+  /** `posBestInRanking`: where `indexOf` finds it in what is left of the string, or -1. */
+  pos: number;
+}
+
+/** One turn of Joel's `while`: the probes until one hits, then the move and the deletion. */
+export interface SimStep {
+  /** `currentPosIdx` before the move. */
+  from: number;
+  /** Ranking 1, 2, ... up to the first hit, which is the last one. */
+  probes: RankProbe[];
+  /** `posBestInRanking` of the hit: the index deleted from the string. */
+  pos: number;
+  /** Where that character was in the input. */
+  index: number;
+  /** `nextPos`. */
+  color: number;
+  /** `distanceMoved`, 1 to 6 (6 for the same colour). */
+  distance: number;
+  /** `totalDistanceRobot` once it is added. */
+  totalAfter: number;
+  /** `instructions.length()` before the deletion. */
+  length: number;
+}
+
+/** Joel's part 2, `day2-2-joel.java`: the robot played move by move on a shrinking string. */
+export interface Simulation {
+  steps: SimStep[];
+  /** For each character of the input: the step that deletes it. */
+  removedAt: number[];
+}
+
 export interface Day2Model {
   part: Part;
-  /** The solution file replayed: undefined for the main one, otherwise its variant ("arnau", "reference"). */
+  /** The solution file replayed: undefined for the main one, otherwise its variant ("arnau", "joel", "reference"). */
   variant?: string;
   /** The input moves. */
   input: number[];
@@ -164,6 +224,10 @@ export interface Day2Model {
   groups?: Group[];
   /** Part 2's alternative only (it counts the input like part 2, then uses a formula). */
   alt?: Alt;
+  /** Part 2's reference only: its pass for `lowest`. */
+  lowest?: LowestPass;
+  /** Joel's part 2 only: the move-by-move simulation. */
+  sim?: Simulation;
   total: number;
 }
 
@@ -241,11 +305,72 @@ function solveAlt(moves: number[], counts: number[]): Alt {
   return { n: moves.length, probes, edgecase };
 }
 
+/** The reference: `lowest` starts at a full lap and keeps the smallest colour after red. */
+function lowestPass(moves: number[]): LowestPass {
+  let lowest: number = AMOUNT;
+  const lowestAfter = moves.map((colour) => {
+    if (colour !== 0 && colour < lowest) lowest = colour;
+    return lowest;
+  });
+  return { n: moves.length, lowestAfter, lowest };
+}
+
+/**
+ * Joel's simulation. `indexOf` on the shrinking string always finds the first
+ * character of that colour still there, so each colour is a queue of its input
+ * indices; the string index is the input index minus the characters deleted
+ * before it (a Fenwick tree). That keeps it O(n log n) instead of rebuilding
+ * the string every move like the Java does.
+ */
+function simulate(moves: number[]): Simulation {
+  const n = moves.length;
+  const queues: number[][] = COLORS.map(() => []);
+  moves.forEach((color, i) => queues[color]!.push(i));
+  const heads = new Array<number>(AMOUNT).fill(0);
+  const tree = new Array<number>(n + 1).fill(0);
+  /** Characters deleted among input indices `0 .. i − 1`. */
+  const deletedBefore = (i: number) => {
+    let sum = 0;
+    for (let x = i; x > 0; x -= x & -x) sum += tree[x]!;
+    return sum;
+  };
+  const markDeleted = (i: number) => {
+    for (let x = i + 1; x <= n; x += x & -x) tree[x]!++;
+  };
+
+  const steps: SimStep[] = [];
+  const removedAt = new Array<number>(n).fill(-1);
+  let current = 0;
+  let total = 0;
+  for (let k = 0; k < n; k++) {
+    const probes: RankProbe[] = [];
+    for (let ranking = 1; ranking <= AMOUNT; ranking++) {
+      // `charAtMaxDistanceAtRanking`: `(currentPosIdx − ranking + 6 + 1) % 6`.
+      const color = (current - ranking + AMOUNT + 1) % AMOUNT;
+      const queue = queues[color]!;
+      const head = heads[color]!;
+      const pos = head < queue.length ? queue[head]! - deletedBefore(queue[head]!) : -1;
+      probes.push({ ranking, color, pos });
+      if (pos !== -1) break;
+    }
+    const hit = probes.at(-1)!;
+    const index = queues[hit.color]![heads[hit.color]!++]!;
+    const distance = (hit.color - current + AMOUNT) % AMOUNT || AMOUNT;
+    total += distance;
+    steps.push({ from: current, probes, pos: hit.pos, index, color: hit.color, distance, totalAfter: total, length: n - k });
+    removedAt[index] = k;
+    markDeleted(index);
+    current = hit.color;
+  }
+  return { steps, removedAt };
+}
+
 /**
  * `variant` picks an alternative solution of the part: "arnau" is
- * `day2-2-arnau.ts`, "reference" `day2-1-reference.ts` / `day2-2-reference.ts`. The
- * reference's part 2 is the same closed formula as Arnau's: its `lowest` colour after red
- * is `1 + edgecase`, and `n × 6 − (6 − lowest)` is `(n − 1) × 6 + 1 + edgecase`.
+ * `day2-2-arnau.ts`, "reference" `day2-2-reference.ts`, "joel" `day2-2-joel.java`.
+ * All three answer the same: the reference's `lowest` colour after red is
+ * Arnau's `1 + edgecase`, so `n × 6 − (6 − lowest)` is `(n − 1) × 6 + 1 + edgecase`,
+ * and Joel's robot walks the greedy order itself.
  * (Part 1's alternatives walk the program the same way as the main one.)
  */
 export function solve(moves: number[], part: Part, variant?: string): Day2Model {
@@ -255,8 +380,16 @@ export function solve(moves: number[], part: Part, variant?: string): Day2Model 
     return { part, ...named, input: moves, walk: w, total: w.total };
   }
 
+  if (variant === "joel") {
+    const sim = simulate(moves);
+    return { part, ...named, input: moves, sim, total: sim.steps.at(-1)?.totalAfter ?? 0 };
+  }
+  if (variant === "reference") {
+    const pass = lowestPass(moves);
+    return { part, ...named, input: moves, lowest: pass, total: pass.n * AMOUNT - (AMOUNT - pass.lowest) };
+  }
   const frequencies = count(moves);
-  if (variant === "arnau" || variant === "reference") {
+  if (variant === "arnau") {
     const alt = solveAlt(moves, frequencies.counts);
     return { part, ...named, input: moves, count: frequencies, alt, total: (alt.n - 1) * AMOUNT + 1 + alt.edgecase };
   }

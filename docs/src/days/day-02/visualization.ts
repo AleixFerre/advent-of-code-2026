@@ -15,6 +15,16 @@
  * `edgecase`) and sums `(n − 1) × 6 + 1 + edgecase`: the needle laps for all
  * moves but one and ends `1 + edgecase` sectors past red.
  *
+ * Part 2's reference (`day2-2-reference.ts`) counts nothing: its program flies
+ * into the wheel once while a ladder keeps `lowest`, the smallest colour after
+ * red, then `program.length * LAP - (LAP - lowest)` is a lap of the needle and
+ * a step back to `lowest`.
+ *
+ * Joel's part 2 (`day2-2-joel.java`) plays the robot: the instructions are a
+ * grid of chips, every move tries rankings 1 to 6 (the current colour, then 5,
+ * 4... sectors on) with `indexOf` scanning the grid, and the first hit flies to
+ * the wheel and is deleted, closing the gap.
+ *
  * Everything is drawn from the timeline position alone, so it can be scrubbed.
  * Drawn like a blueprint, as day 1, with the colours of the wheel on top.
  *
@@ -24,7 +34,19 @@
  */
 import { scaleStep, type SoundCue } from "../../domain/sound";
 import { defineVisualization, type Chapter, type Timeline, type Trace } from "../../domain/visualization";
-import { AMOUNT, COLORS, parseMoves, solve, type Alt, type Day2Model, type Group, type OrderStep, type Walk } from "./model";
+import {
+  AMOUNT,
+  COLORS,
+  parseMoves,
+  solve,
+  type Alt,
+  type Day2Model,
+  type Group,
+  type LowestPass,
+  type OrderStep,
+  type Simulation,
+  type Walk,
+} from "./model";
 import sample from "./sample.txt?raw";
 // No o or y, so the alternative's `edgecase` is 2 (with every colour there it is always 0).
 import sampleEdge from "./sample-edge.txt?raw";
@@ -88,6 +110,21 @@ const SCAN_LEAD = 0.8;
 const SCAN = 0.6;
 /** Pause after the loop, while the conclusion shows under the table. */
 const SCAN_READ = 2.2;
+
+// Joel's part 2, per move. Shares of the pace, so the full input goes faster.
+/** `indexOf` scanning the string for one ranking, as a share of `spawn`. */
+const SIM_SCAN = 0.45;
+/** The found character flying to the wheel, as a share of `fly`. */
+const SIM_FLY = 0.7;
+/** `deleteCharAt`: the gap closing, as a share of `spawn`. */
+const SIM_CLOSE = 0.3;
+/**
+ * Seconds per probe of a move that jumps (ranking 1 missed). Not paced: auto
+ * speed is back to 1× there, so every miss can be followed.
+ */
+const SIM_PROBE = 0.6;
+/** Share of a probe spent scanning; the rest shows what `indexOf` returned. */
+const SCAN_SHARE = 0.7;
 
 const TAG_STAGGER = 0.25;
 /** Seconds a term takes to grow its card before flying. */
@@ -187,9 +224,53 @@ interface RowTimes {
   endAt: number;
 }
 
+/**
+ * Joel's moves, one after another (they never overlap: each one's `indexOf`
+ * runs on the string the previous one left). Times by move index.
+ */
+interface SimTimes {
+  /** The move starts: its first probe. */
+  start: number[];
+  /** Seconds each probe of the move takes. */
+  probe: number[];
+  /** `charAt(posBestInRanking)`: the hit lifts out of the string and flies. */
+  liftAt: number[];
+  /** It lands: `totalDistanceRobot += distanceMoved`, `currentPosIdx = nextPos`. */
+  landAt: number[];
+  /** `deleteCharAt`: the gap closes until the next move starts. */
+  closeAt: number[];
+  fly: number;
+  close: number;
+  /** Seconds the needle turns, ending when the chip lands. */
+  sweep: number;
+  /** Moves that start a run of one colour (the first, and each jump): auto speed starts over there. */
+  blocks: number[];
+  /** For each colour: the move that deletes its last character, or -1. */
+  lastOf: number[];
+  /** `totalDistanceRobot` as it grows, for the number under the grid. */
+  changes: SumChange[];
+  /** The last gap has closed: the string is empty. */
+  end: number;
+}
+
+/** The reference's `program.length * LAP - (LAP - lowest)`: a lap, then back to `lowest`. */
+interface LowestTimes {
+  lapAt: number;
+  lapEnd: number;
+  backAt: number;
+  backEnd: number;
+  answerAt: number;
+}
+
 interface Schedule {
   /** Part 2: counting the input into the wheel. */
   count?: Stream;
+  /** Part 2's reference: the program read once, for `lowest`. */
+  read?: Stream;
+  /** Part 2's reference: its formula. */
+  lowest?: LowestTimes;
+  /** Joel's part 2: the moves. */
+  sim?: SimTimes;
   /** Part 2: one entry per ordering step. */
   order: StepTimes[];
   orderStart: number;
@@ -213,11 +294,11 @@ const termsOf = (walk: Walk) => walk.perDistance.flatMap((c, i) => (c > 0 ? [i +
 
 /**
  * The cards that fly into part 1's final sum, `d×count`. None in part 2 or
- * its alternative: there one number under the table adds up as the needle
+ * its alternatives: there one number under the table adds up as the needle
  * goes (see `drawSum`).
  */
 function termTexts(model: Day2Model): string[] {
-  if (model.alt || model.groups) return [];
+  if (!model.walk) return [];
   const w = model.walk!;
   return termsOf(w).map((d) => `${d}×${fmt(w.perDistance[d - 1]!)}`);
 }
@@ -232,8 +313,22 @@ function createSchedule(model: Day2Model, pace: Pace): Schedule {
   let orderStart = 0;
   let returnStart = 0;
   let walk: Stream | undefined;
+  let read: Stream | undefined;
+  let lowest: LowestTimes | undefined;
+  let sim: SimTimes | undefined;
 
-  if (model.alt) {
+  if (model.sim) {
+    sim = simSchedule(model.sim, t, pace);
+    orderStart = returnStart = scanStart = Infinity;
+    t = sim.end + 0.5;
+  } else if (model.lowest) {
+    read = stream(t, model.input.length, pace);
+    t = read.end + 0.8;
+    // No loop after the read: `scanStart` is when its conclusion shows (see `drawLowestCaption`).
+    scanStart = t;
+    orderStart = returnStart = Infinity;
+    t += SCAN_READ;
+  } else if (model.alt) {
     count = stream(t, model.input.length, pace);
     t = count.end + 0.8;
     // Nothing is ordered: the needle stays hidden (see `countWheel`) until the sum.
@@ -279,15 +374,21 @@ function createSchedule(model: Day2Model, pace: Pace): Schedule {
 
   const sumStart = t;
   const terms = termTexts(model).length;
-  // Part 2 only lights up its sum, already added up; the alternative adds its terms first.
+  if (model.lowest) lowest = lowestTimes(sumStart, model.lowest);
+  // Part 2 (and Joel's) only lights up its sum, already added up; the formulas add their terms first.
   const mulEnd = model.alt
     ? altSumTimes(sumStart, model.alt.edgecase).answerAt + ANSWER_POP
-    : model.groups
-      ? sumStart + ANSWER_POP
-      : sumStart + Math.max(0, terms - 1) * TAG_STAGGER + TAG_FADE + TAG_FLY;
+    : lowest
+      ? lowest.answerAt + ANSWER_POP
+      : model.groups || model.sim
+        ? sumStart + ANSWER_POP
+        : sumStart + Math.max(0, terms - 1) * TAG_STAGGER + TAG_FADE + TAG_FLY;
   const resultEnd = mulEnd + 0.8;
   return {
     count,
+    read,
+    lowest,
+    sim,
     order,
     orderStart,
     returnStart,
@@ -300,6 +401,67 @@ function createSchedule(model: Day2Model, pace: Pace): Schedule {
     resultEnd,
     duration: resultEnd + 1.5,
   };
+}
+
+/** Index of the last of the ascending `times` at or before `t`, -1 if none. */
+function lastAtOrBefore(times: number[], t: number): number {
+  let lo = 0;
+  let hi = times.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (times[mid]! <= t) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo - 1;
+}
+
+/**
+ * Joel's moves from `t`. A move that only tries ranking 1 (the same colour
+ * again, the usual case) scans quickly; one that jumps tries several rankings
+ * at `SIM_PROBE` each, and starts a new block for auto speed.
+ */
+function simSchedule(sim: Simulation, t: number, pace: Pace): SimTimes {
+  const times: SimTimes = {
+    start: [],
+    probe: [],
+    liftAt: [],
+    landAt: [],
+    closeAt: [],
+    fly: pace.fly * SIM_FLY,
+    close: pace.spawn * SIM_CLOSE,
+    sweep: 0,
+    blocks: [],
+    lastOf: new Array<number>(AMOUNT).fill(-1),
+    changes: [],
+    end: t,
+  };
+  times.sweep = SWEEP * times.fly;
+  sim.steps.forEach((step, k) => {
+    const jump = k === 0 || step.probes.length > 1;
+    if (jump) times.blocks.push(k);
+    const probe = jump ? SIM_PROBE : pace.spawn * SIM_SCAN;
+    times.start.push(t);
+    times.probe.push(probe);
+    t += step.probes.length * probe;
+    times.liftAt.push(t);
+    t += times.fly;
+    times.landAt.push(t);
+    times.closeAt.push(t);
+    t += times.close;
+    times.lastOf[step.color] = k;
+    times.changes.push({ at: times.landAt[k]!, value: step.totalAfter });
+  });
+  times.end = t;
+  return times;
+}
+
+/** The reference's formula from `sumStart`: the lap for `program.length * LAP`, then `LAP - lowest` back. */
+function lowestTimes(sumStart: number, pass: LowestPass): LowestTimes {
+  const lapAt = sumStart + 0.3;
+  const lapEnd = lapAt + LAP_SPIN;
+  const backAt = lapEnd + 0.25;
+  const backEnd = pass.lowest < AMOUNT ? backAt + JUMP_SPIN : lapEnd;
+  return { lapAt, lapEnd, backAt, backEnd, answerAt: backEnd + 0.3 };
 }
 
 /** Part 2's sum at `t`: each row adds its laps when the lap ends and its correction when the jump lands. */
@@ -614,13 +776,13 @@ interface WheelState {
   counts?: (number | undefined)[];
   /** For each sector: 0 to 1, deleted from the map. */
   gone?: number[];
-  /** Arcs the needle just swept, in steps. */
-  trails: { from: number; to: number; alpha: number }[];
+  /** Arcs the needle just swept, in steps; `back` when it turned anticlockwise (from > to). */
+  trails: { from: number; to: number; alpha: number; back?: boolean }[];
   hub: { text: string; color: string; alpha: number };
   /** Opacity of the needle (hidden while it has nothing to do). */
   needle?: number;
-  /** Part 2: the colour `findNextOptimum` is looking at. */
-  probe?: { color: number; found: boolean; alpha: number };
+  /** Part 2: the colour `findNextOptimum` is looking at; `pending` while the answer is not known yet (no mark). */
+  probe?: { color: number; found: boolean; alpha: number; pending?: boolean };
   /** The alternative: colours its loop already looked at, crossed out (missing) or ringed (there). */
   marks?: { color: number; found: boolean; alpha?: number }[];
 }
@@ -706,11 +868,13 @@ function drawWheel(scene: Scene, state: WheelState, alpha = 1) {
   ctx.lineWidth = 1.5;
   ctx.strokeStyle = theme.accent;
   for (const trail of state.trails) {
-    const end = angleOf(trail.to) - gap;
-    if (trail.alpha <= 0 || end <= angleOf(trail.from)) continue;
+    // The gap is on the needle's side: its end, or its start going back.
+    const start = trail.back ? angleOf(trail.to) + gap : angleOf(trail.from);
+    const end = trail.back ? angleOf(trail.from) : angleOf(trail.to) - gap;
+    if (trail.alpha <= 0 || end <= start) continue;
     ctx.globalAlpha = alpha * trail.alpha * 0.6;
     ctx.beginPath();
-    ctx.arc(cx, cy, trailR, angleOf(trail.from), end);
+    ctx.arc(cx, cy, trailR, start, end);
     ctx.stroke();
   }
   ctx.globalAlpha = alpha;
@@ -753,7 +917,7 @@ function drawWheel(scene: Scene, state: WheelState, alpha = 1) {
     ctx.lineTo(cx + Math.cos(a) * (R - 4), cy + Math.sin(a) * (R - 4));
     ctx.stroke();
     ctx.setLineDash([]);
-    mark(color, found);
+    if (!state.probe.pending) mark(color, found);
     ctx.globalAlpha = alpha;
   }
 
@@ -1077,18 +1241,65 @@ function altChanges(scene: Scene): SumChange[] {
   return changes;
 }
 
+/** The reference: the lap for `program.length * LAP`, then what it falls short, `LAP - lowest`. */
+function lowestChanges(scene: Scene): SumChange[] {
+  const { model, schedule } = scene;
+  const pass = model.lowest!;
+  const times = schedule.lowest!;
+  const changes: SumChange[] = [{ at: times.lapEnd, value: pass.n * AMOUNT }];
+  if (pass.lowest < AMOUNT) changes.push({ at: times.backEnd, value: model.total });
+  return changes;
+}
+
+/** Where the number under the table goes, what it is called and how it changes. */
+interface SumView {
+  from: number;
+  changes: SumChange[];
+  label: string;
+  cx: number;
+  cy: number;
+  size: number;
+}
+
+function sumView(scene: Scene): SumView {
+  const { hist, model, schedule } = scene;
+  if (model.sim) {
+    // Joel's `totalDistanceRobot`, under the grid, growing move by move.
+    const g = gridGeometry(hist, model.input.length);
+    return {
+      from: schedule.sim!.start[0] ?? 0,
+      changes: schedule.sim!.changes,
+      label: "totalDistanceRobot =",
+      cx: g.x + g.w / 2,
+      cy: g.foot + 34,
+      size: 24,
+    };
+  }
+  // Under the table's last row, centred on the table.
+  const rows = model.lowest ? AMOUNT + 2 : model.alt ? AMOUNT + 1 : schedule.rows.length;
+  const g = tableGeometry(hist, model.lowest ? AMOUNT + 2 : model.alt ? AMOUNT + 1 : AMOUNT);
+  const size = clamp(g.rowH * 0.7, 18, 28);
+  return {
+    from: model.groups ? schedule.returnStart : schedule.sumStart,
+    changes: model.lowest ? lowestChanges(scene) : model.alt ? altChanges(scene) : rowChanges(scene),
+    // The formulas log their result straight away: there is no variable to name.
+    label: model.groups ? "sum =" : "answer =",
+    cx: g.x + g.w / 2,
+    cy: g.top + rows * g.rowH + size,
+    size,
+  };
+}
+
 /**
  * The answer as one number under the table, counting up as it is added to:
- * part 2's `sum`, row by row, or the alternative's formula, term by term.
- * What was just added floats off beside it; at the end it lights up as the
- * answer (`console.log`).
+ * part 2's `sum`, row by row, the formulas, term by term, or Joel's total,
+ * move by move. What was just added floats off beside it; at the end it
+ * lights up as the answer (`console.log`).
  */
 function drawSum(scene: Scene, t: number) {
-  const { ctx, theme, hist, model, schedule } = scene;
-  const alt = model.alt !== undefined;
-  const shownFrom = alt ? schedule.sumStart : schedule.returnStart;
+  const { ctx, theme, model, schedule } = scene;
+  const { from: shownFrom, changes, label, cx, cy, size } = sumView(scene);
   const shown = progress(t, shownFrom, shownFrom + 0.4);
-  const changes = alt ? altChanges(scene) : rowChanges(scene);
   if (changes.length === 0 || shown <= 0) return;
 
   const j = changes.findLastIndex((change) => t >= change.at);
@@ -1098,19 +1309,11 @@ function drawSum(scene: Scene, t: number) {
   const value = now ? Math.round(lerp(before, now.value, ease(progress(t, now.at, now.at + SUM_TICK)))) : 0;
   const answer = ease(progress(t, schedule.mulEnd - ANSWER_POP, schedule.mulEnd));
 
-  // Under the table's last row, centred on the table.
-  const rows = alt ? AMOUNT + 1 : schedule.rows.length;
-  const g = tableGeometry(hist, alt ? AMOUNT + 1 : AMOUNT);
-  const size = clamp(g.rowH * 0.7, 18, 28);
-  const cx = g.x + g.w / 2;
-  const cy = g.top + rows * g.rowH + size;
   ctx.globalAlpha = shown;
   ctx.textBaseline = "middle";
 
   // "sum = answer" is centred as a whole; the label stays put while the
   // number counts up to its right.
-  // The alternative logs its formula straight away: there is no variable to name.
-  const label = alt ? "answer =" : "sum =";
   const labelFont = `500 ${size * 0.55}px ${theme.font}`;
   const numberFont = `700 ${size}px ${theme.font}`;
   ctx.font = labelFont;
@@ -1161,19 +1364,19 @@ function drawSum(scene: Scene, t: number) {
 
 /**
  * What the alternative's loop says about colour `i`, once it has looked. Its
- * `edgecase` is shown as "skipped": how many empty colours come right after red.
+ * `edgecase` is how many empty colours come right after red.
  */
 const probeText = (alt: Alt, j: number) => {
   const probe = alt.probes[j]!;
   const color = COLORS[probe.i]!;
-  return probe.empty ? `${color} empty → skipped: ${probe.i}` : `${color} is there → stop`;
+  return probe.empty ? `${color} empty → edgecase = ${probe.i}` : `${color} is there → break`;
 };
 
-/** The footer of the alternative's table, where its third card starts. */
-const skippedText = (skipped: number) => `skipped = ${skipped}`;
+/** The footer of the alternative's table. */
+const edgecaseText = (edgecase: number) => `edgecase = ${edgecase}`;
 
 /** What each term of the alternative's sum stands for, written beside it as it is added. */
-const ALT_TERM_LABELS = ["full laps", "first step", "skipped"];
+const ALT_TERM_LABELS = ["full laps", "first step", "edgecase"];
 
 /** Where the alternative's needle ends: the first colour after red that is there (red itself if none is). */
 function altEnd(alt: Alt) {
@@ -1200,9 +1403,7 @@ function drawEdgeCaption(scene: Scene, t: number) {
   const skipped = end.missing.length > 0 ? `${end.missing.join(" and ")} empty, skipped` : "Nothing skipped";
   const lines = [
     "The best order ends on the first color after r that is in the input (o, else y, else g…).",
-    model.variant === "reference"
-      ? "The code kept it as lowest while reading the program: the smallest color after r in it."
-      : "The empty colors before it are skipped: the code calls how many it skips edgecase.",
+    "The empty colors before it are skipped: the code calls how many it skips edgecase.",
     done ? `${skipped}: it ends on ${COLORS[end.color]}, 1 + ${alt.edgecase} = ${end.sectors} sector${plural} after r.` : "",
   ];
   const font = fitFont(scene, lines, width - 2 * PAD, 12);
@@ -1247,7 +1448,7 @@ function drawCountTable(scene: Scene, t: number, picked: number) {
   ctx.textBaseline = "middle";
   ctx.textAlign = "left";
   ctx.fillText("leterCount", cols.block, g.head);
-  ctx.fillText(model.variant === "reference" ? "colors after r (lowest)" : "colors after r (edgecase)", cols.jump, g.head);
+  ctx.fillText("colors after r (edgecase)", cols.jump, g.head);
 
   const barX = cols.block + g.rowH + 8;
   const barW = Math.max(20, cols.jump - barX - 56);
@@ -1304,7 +1505,413 @@ function drawCountTable(scene: Scene, t: number, picked: number) {
   ctx.fillText(`input.length = ${fmt(landed)}`, cols.block, y);
   const edgecase = alt.probes.reduce((e, probe, j) => (t >= schedule.scan[j]! && probe.empty ? probe.i : e), 0);
   ctx.fillStyle = t >= schedule.scanStart ? lit : theme.muted;
-  ctx.fillText(skippedText(edgecase), cols.jump, y);
+  ctx.fillText(edgecaseText(edgecase), cols.jump, y);
+}
+
+// --- drawing: the reference's `lowest` (part 2) ------------------------------------
+
+/** Rows of the reference's ladder: one per value `lowest` can compare, r (0) to `LAP` (6). */
+const LADDER = AMOUNT + 1;
+
+/** What the reference's `if` says about `colour` when `lowest` was `before`. */
+function lowestCheck(colour: number, before: number): { text: string; hit: boolean } {
+  if (colour === 0) return { text: "colour !== 0 fails", hit: false };
+  if (colour < before) return { text: `${colour} < ${before} → lowest = ${colour}`, hit: true };
+  return { text: `${colour} < ${before} fails`, hit: false };
+}
+
+/** `lowest` once the first `landed` colours of the program have been read. */
+const lowestAt = (pass: LowestPass, landed: number) => (landed > 0 ? pass.lowestAfter[landed - 1]! : AMOUNT);
+
+/**
+ * The reference's loop as a ladder of the values `lowest` can take: r (0,
+ * never taken: `colour !== 0`), o (1) to v (5), and `LAP` (6) where it starts.
+ * Every colour read flashes its rung with what its `if` said; the highlight
+ * is `lowest`, and it only climbs. The rungs below it can no longer win and fade.
+ */
+function drawLowestTable(scene: Scene, t: number, picked: number) {
+  const { ctx, theme, hist, model, schedule } = scene;
+  const pass = model.lowest!;
+  const s = schedule.read!;
+  const g = tableGeometry(hist, LADDER + 1);
+  const { cols } = g;
+  const landed = landedBy(s, t);
+  const lowest = lowestAt(pass, landed);
+  const heat = landingHeat(s, model.input, t, landed);
+  const valueX = cols.block + g.rowH + 10;
+  const checkX = valueX + 26;
+  const tagW = 64;
+  const font = fitFont(scene, ["colour !== 0 fails", "5 < 6 → lowest = 5"], g.x + g.w - tagW - checkX, clamp(g.rowH * 0.42, 9, 14));
+
+  ctx.fillStyle = theme.muted;
+  ctx.font = `11px ${theme.font}`;
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "left";
+  ctx.fillText("colour", cols.block, g.head);
+  ctx.fillText("colour !== 0 && colour < lowest", checkX, g.head);
+
+  // The highlight slides up to the new `lowest` when a colour lowers it.
+  let changed = landed - 1;
+  while (changed >= 0 && lowestAt(pass, changed) === pass.lowestAfter[changed]!) changed--;
+  const fromRow = changed >= 0 ? lowestAt(pass, changed) : AMOUNT;
+  const slide = changed >= 0 ? ease(progress(t, landAt(s, changed), landAt(s, changed) + ROW_SLIDE)) : 1;
+  const to = rowRect(g, lowest);
+  const y = lerp(rowRect(g, fromRow).y, to.y, slide);
+  ctx.fillStyle = theme.inkTint;
+  ctx.strokeStyle = theme.accent;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(to.x - 4, y - 2, to.w + 8, to.h + 4, 6);
+  ctx.fill();
+  ctx.stroke();
+  ctx.lineWidth = 1;
+
+  // The colour read last, and what its `if` said.
+  const last = landed - 1;
+  const check = last >= 0 ? lowestCheck(model.input[last]!, lowestAt(pass, last)) : undefined;
+
+  for (let k = 0; k < LADDER; k++) {
+    const row = rowRect(g, k);
+    const mid = row.y + row.h / 2 + 1;
+    ctx.globalAlpha = k > lowest ? 0.4 : 1;
+    if (k < AMOUNT) {
+      drawChip(scene, { x: cols.block, y: row.y, w: row.h, h: row.h }, k, heat[k]!);
+    } else {
+      // `LAP`: no colour, a full lap. Where `lowest` starts.
+      ctx.strokeStyle = theme.inkSoft;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.roundRect(cols.block + 0.5, row.y + 0.5, row.h - 1, row.h - 1, Math.min(4, row.h / 4));
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = theme.muted;
+      ctx.font = `700 ${Math.min(11, row.h * 0.4)}px ${theme.font}`;
+      ctx.textAlign = "center";
+      ctx.fillText("LAP", cols.block + row.h / 2, mid);
+    }
+    ctx.font = `600 ${font}px ${theme.font}`;
+    ctx.textAlign = "left";
+    ctx.fillStyle = k === lowest ? theme.accent : k === 0 ? theme.muted : theme.text;
+    ctx.fillText(String(k), valueX, mid);
+
+    if (check && model.input[last] === k) {
+      ctx.globalAlpha = (k > lowest ? 0.4 : 1) * progress(t, landAt(s, last), landAt(s, last) + 0.2);
+      ctx.fillStyle = check.hit ? theme.accent : theme.muted;
+      ctx.font = `${check.hit ? "700" : "500"} ${font}px ${theme.font}`;
+      ctx.fillText(check.text, checkX, mid);
+    }
+    ctx.globalAlpha = 1;
+    if (k === lowest && slide >= 1) {
+      ctx.fillStyle = theme.accent;
+      ctx.font = `700 ${font}px ${theme.font}`;
+      ctx.textAlign = "right";
+      ctx.fillText("← lowest", g.x + g.w, mid);
+    }
+  }
+
+  // The two names the formula takes. `program.length` is known before the loop.
+  const foot = rowRect(g, LADDER);
+  const fy = foot.y + foot.h / 2 + 1;
+  ctx.strokeStyle = theme.border;
+  ctx.beginPath();
+  ctx.moveTo(g.x, foot.y - 3);
+  ctx.lineTo(g.x + g.w, foot.y - 3);
+  ctx.stroke();
+  ctx.font = `600 ${font}px ${theme.font}`;
+  ctx.textAlign = "left";
+  ctx.fillStyle = picked > 0 ? theme.accent : theme.text;
+  ctx.fillText(`program.length = ${fmt(pass.n)}`, cols.block, fy);
+  ctx.textAlign = "right";
+  ctx.fillText(`lowest = ${lowest}`, g.x + g.w, fy);
+}
+
+/**
+ * Why `lowest` is all it needs (the reference's comment), under the ladder
+ * once the program is read: every move is a full lap but the jumps between
+ * colours, and together they fall short of a lap by `LAP - lowest`. During
+ * the sum it gives way to the logged formula, with its values.
+ */
+function drawLowestCaption(scene: Scene, t: number) {
+  const { ctx, theme, model, schedule, width, height } = scene;
+  const pass = model.lowest!;
+  const back = AMOUNT - pass.lowest;
+  const y = (k: number, font: number) => height - PAD - FORMULA_SPACE + 18 + k * (font + 7);
+
+  // During the sum: the logged formula, with its values under the names.
+  const formula = progress(t, schedule.sumStart - 0.3, schedule.sumStart);
+  if (formula > 0) {
+    const lines = ["program.length * LAP - (LAP - lowest)", `${fmt(pass.n)} × ${AMOUNT} − (${AMOUNT} − ${pass.lowest})`];
+    const font = fitFont(scene, lines, width - 2 * PAD, 13);
+    ctx.globalAlpha = formula;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    lines.forEach((line, k) => {
+      ctx.font = `${k === 1 ? "600" : "400"} ${font}px ${theme.font}`;
+      ctx.fillStyle = k === 1 ? theme.accent : theme.muted;
+      ctx.fillText(line, width / 2, y(k + 1, font));
+    });
+    ctx.globalAlpha = 1;
+    return;
+  }
+
+  const alpha = progress(t, schedule.scanStart, schedule.scanStart + 0.4);
+  if (alpha <= 0) return;
+
+  const lines = [
+    "A full lap is the longest move: the robot uses up its color, then steps back to the one behind it.",
+    "Every move is a lap except the jumps between colors, and all together they fall short by LAP − lowest.",
+    back > 0
+      ? `lowest = ${pass.lowest} (${COLORS[pass.lowest]}): ${fmt(pass.n)} laps, ${back} sector${back === 1 ? "" : "s"} short.`
+      : `lowest stayed LAP: only r, so every move is a full lap.`,
+  ];
+  const font = fitFont(scene, lines, width - 2 * PAD, 12);
+  ctx.globalAlpha = alpha;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  lines.forEach((line, k) => {
+    ctx.font = `${k === 2 ? "600" : "400"} ${font}px ${theme.font}`;
+    ctx.fillStyle = k === 2 ? theme.accent : theme.muted;
+    ctx.fillText(line, width / 2, y(k, font));
+  });
+  ctx.globalAlpha = 1;
+}
+
+// --- drawing: Joel's simulation (part 2) ---------------------------------------------
+
+/** Joel's `instructions` as a grid of chips, in reading order, sized to hold the whole input. */
+interface GridGeometry {
+  x: number;
+  y: number;
+  w: number;
+  cols: number;
+  /** Slot size, gap included. */
+  pitch: number;
+  /** Chip size. */
+  cell: number;
+  /** y of the header line. */
+  head: number;
+  /** y of the footer line. */
+  foot: number;
+}
+
+function gridGeometry(hist: Rect, n: number): GridGeometry {
+  const head = hist.y + 8;
+  const top = hist.y + 22;
+  const foot = hist.y + hist.h - 24;
+  const h = Math.max(20, foot - 16 - top);
+  let pitch = Math.max(2, Math.min(36, Math.floor(Math.sqrt((hist.w * h) / Math.max(1, n)))));
+  while (pitch > 2 && Math.floor(hist.w / pitch) * Math.floor(h / pitch) < n) pitch--;
+  const cols = Math.max(1, Math.min(n, Math.floor(hist.w / pitch)));
+  const gap = pitch >= 16 ? 4 : pitch >= 6 ? 1 : 0;
+  const w = cols * pitch - gap;
+  return { x: hist.x + (hist.w - w) / 2, y: top, w, cols, pitch, cell: pitch - gap, head, foot };
+}
+
+const slotRect = (g: GridGeometry, slot: number): Rect => ({
+  x: g.x + (slot % g.cols) * g.pitch,
+  y: g.y + Math.floor(slot / g.cols) * g.pitch,
+  w: g.cell,
+  h: g.cell,
+});
+
+/** Where Joel's replay is at `t`. */
+interface SimState {
+  /** The move running; `steps.length` once the string is empty. Earlier moves' gaps are closed. */
+  k: number;
+  /** The probe being tried (its ranking is `j + 1`), -1 when none is. */
+  j: number;
+  /** 0 to 1 through the probe's `indexOf`; 1 once it returned. */
+  scan: number;
+  /** The hit has been read out of the string (`charAt`): it flies, then its gap closes. */
+  lifted: boolean;
+  /** 0 to 1: `deleteCharAt` closing the gap. */
+  close: number;
+}
+
+function simState(scene: Scene, t: number): SimState {
+  const times = scene.schedule.sim!;
+  const steps = scene.model.sim!.steps;
+  if (t >= times.end) return { k: steps.length, j: -1, scan: 0, lifted: false, close: 0 };
+  const k = lastAtOrBefore(times.start, t);
+  if (k < 0) return { k: 0, j: -1, scan: 0, lifted: false, close: 0 };
+  if (t < times.liftAt[k]!) {
+    const probe = times.probe[k]!;
+    const j = Math.min(steps[k]!.probes.length - 1, Math.floor((t - times.start[k]!) / probe));
+    const at = times.start[k]! + j * probe;
+    return { k, j, scan: progress(t, at, at + probe * SCAN_SHARE), lifted: false, close: 0 };
+  }
+  return { k, j: -1, scan: 1, lifted: true, close: ease(progress(t, times.closeAt[k]!, times.closeAt[k]! + times.close)) };
+}
+
+/** `instructions.length()` at `st`: one less once the gap has closed. */
+function simRemaining(scene: Scene, st: SimState): number {
+  const step = scene.model.sim!.steps[st.k];
+  return step ? step.length - (st.close >= 1 ? 1 : 0) : 0;
+}
+
+/**
+ * Joel's `charAtMaxDistanceAtRanking` on the tape row: for the current colour,
+ * ranking 1 (the same colour, +6) to 6 (+1). The rankings tried are crossed
+ * out when `indexOf` returned -1; the hit turns solid.
+ */
+function drawRankings(scene: Scene, t: number, st: SimState) {
+  const { ctx, theme, tape, model, schedule } = scene;
+  const steps = model.sim!.steps;
+  const times = schedule.sim!;
+  const step = steps[st.k];
+
+  ctx.fillStyle = theme.muted;
+  ctx.font = `11px ${theme.font}`;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText("RANKING", PAD, tape.y + tape.h / 2);
+
+  // Once the move lands, `currentPosIdx` is the new colour: the next move's rankings.
+  const landed = step !== undefined && t >= times.landAt[st.k]!;
+  const from = !step ? (steps.at(-1)?.color ?? 0) : landed ? step.color : step.from;
+  const tried = step && !landed ? (st.lifted ? step.probes.length : st.j + 1) : 0;
+  for (let r = 1; r <= AMOUNT; r++) {
+    const color = (from - r + AMOUNT + 1) % AMOUNT;
+    const rect: Rect = { x: tape.x + (r - 1) * tape.pitch, y: tape.y, w: tape.w, h: tape.h };
+    const probe = r <= tried ? step!.probes[r - 1] : undefined;
+    const current = !st.lifted && r - 1 === st.j;
+    const known = probe !== undefined && (!current || st.scan >= 1);
+    const missed = known && probe.pos === -1;
+    const hit = known && probe.pos !== -1;
+    drawChip(scene, rect, color, hit ? 1 : current ? 0.3 : 0, missed ? 0.4 : 1);
+    if (missed) {
+      ctx.strokeStyle = theme.muted;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(rect.x + 4, rect.y + 4);
+      ctx.lineTo(rect.x + rect.w - 4, rect.y + rect.h - 4);
+      ctx.stroke();
+    }
+    if (current) {
+      ctx.strokeStyle = theme.accent;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(rect.x - 3, rect.y - 3, rect.w + 6, rect.h + 6, 6);
+      ctx.stroke();
+    }
+    ctx.lineWidth = 1;
+    const lit = current || hit;
+    ctx.fillStyle = lit ? theme.accent : theme.muted;
+    ctx.font = `${lit ? "700 " : ""}10px ${theme.font}`;
+    ctx.textAlign = "center";
+    ctx.fillText(String(r), rect.x + rect.w / 2, rect.y - 9);
+    ctx.fillText(`+${AMOUNT + 1 - r}`, rect.x + rect.w / 2, rect.y + rect.h + 10);
+  }
+}
+
+/**
+ * `instructions`: what is left of the string, in reading order. `indexOf`
+ * scans it from the start as a band (to the hit, or all of it for -1); the hit
+ * leaves a hole when it flies off, and `deleteCharAt` closes it.
+ */
+function drawSimGrid(scene: Scene, st: SimState) {
+  const { ctx, theme, hist, model } = scene;
+  const sim = model.sim!;
+  const n = model.input.length;
+  const g = gridGeometry(hist, n);
+  const step = sim.steps[st.k];
+  const probe = step && st.j >= 0 ? step.probes[st.j]! : undefined;
+  // The texts above and below get some room even when the grid is narrow (a short input).
+  const right = Math.max(g.x + g.w, Math.min(hist.x + hist.w, g.x + 300));
+
+  ctx.font = `11px ${theme.font}`;
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "left";
+  ctx.fillStyle = theme.muted;
+  ctx.fillText("instructions", g.x, g.head);
+  // What runs on the string: `indexOf` (and what it returned), then `deleteCharAt`.
+  ctx.textAlign = "right";
+  if (probe) {
+    const asked = `indexOf('${COLORS[probe.color]}')`;
+    ctx.font = `${st.scan >= 1 ? "700 " : ""}11px ${theme.font}`;
+    ctx.fillStyle = st.scan < 1 ? theme.text : probe.pos === -1 ? theme.muted : theme.accent;
+    ctx.fillText(st.scan >= 1 ? `${asked} = ${probe.pos}` : asked, right, g.head);
+  } else if (step && st.lifted && st.close > 0) {
+    ctx.font = `700 11px ${theme.font}`;
+    ctx.fillStyle = theme.accent;
+    ctx.fillText(`deleteCharAt(${step.pos})`, right, g.head);
+  }
+
+  // The band `indexOf` has covered: whole rows, then part of the last one.
+  if (probe && step) {
+    const reach = probe.pos >= 0 ? probe.pos + 1 : step.length;
+    const covered = st.scan * reach;
+    ctx.fillStyle = st.scan >= 1 && probe.pos === -1 ? theme.border : theme.inkSoft;
+    for (let row = 0; row * g.cols < covered; row++) {
+      const cells = Math.min(g.cols, covered - row * g.cols);
+      ctx.beginPath();
+      ctx.roundRect(g.x - 2, g.y + row * g.pitch - 2, cells * g.pitch - (g.pitch - g.cell) + 4, g.cell + 4, 4);
+      ctx.fill();
+    }
+  }
+
+  let slot = 0;
+  for (let i = 0; i < n; i++) {
+    const at = sim.removedAt[i]!;
+    // Deleted by an earlier move.
+    if (at < st.k) continue;
+    if (at === st.k && st.lifted) {
+      // The hole the hit left, until its gap closes.
+      const rect = slotRect(g, slot);
+      if (st.close < 1 && g.cell >= 6) {
+        ctx.globalAlpha = 1 - st.close;
+        ctx.strokeStyle = theme.accent;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.roundRect(rect.x + 0.5, rect.y + 0.5, rect.w - 1, rect.h - 1, Math.min(4, rect.h / 4));
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+      }
+      slot++;
+      continue;
+    }
+    // Everything after the hole moves back one slot as it closes.
+    const shift = st.lifted && i > step!.index ? st.close : 0;
+    const rect = shift > 0 ? lerpRect(slotRect(g, slot), slotRect(g, slot - 1), shift) : slotRect(g, slot);
+    drawChip(scene, rect, model.input[i]!, 0);
+    slot++;
+  }
+
+  // What `indexOf` found, ringed until it is read out.
+  if (probe && probe.pos >= 0 && st.scan >= 1) {
+    const rect = slotRect(g, probe.pos);
+    ctx.strokeStyle = theme.accent;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(rect.x - 2, rect.y - 2, rect.w + 4, rect.h + 4, 5);
+    ctx.stroke();
+    ctx.lineWidth = 1;
+  }
+
+  const y = g.foot;
+  ctx.strokeStyle = theme.border;
+  ctx.beginPath();
+  ctx.moveTo(g.x, y - 12);
+  ctx.lineTo(right, y - 12);
+  ctx.stroke();
+  ctx.font = `600 12px ${theme.font}`;
+  ctx.textAlign = "left";
+  ctx.fillStyle = theme.text;
+  ctx.fillText(`instructions.length() = ${fmt(simRemaining(scene, st))}`, g.x, y);
+}
+
+/** The hit, from its slot in the grid to its sector, while the needle turns there. */
+function drawSimFlying(scene: Scene, t: number, st: SimState) {
+  const { hist, model, schedule, wheel, chip } = scene;
+  const step = model.sim!.steps[st.k];
+  const times = schedule.sim!;
+  if (!step || !st.lifted || t >= times.landAt[st.k]!) return;
+  const p = ease(progress(t, times.liftAt[st.k]!, times.landAt[st.k]!));
+  const start = slotRect(gridGeometry(hist, model.input.length), step.pos);
+  const rect = lerpRect(start, sectorPoint(wheel, step.color, chip * 0.7), p);
+  rect.y -= Math.sin(Math.PI * p) * ARC;
+  drawChip(scene, rect, step.color, 1, 1 - progress(p, 0.8, 1));
 }
 
 // --- drawing: the sum ----------------------------------------------------------------
@@ -1689,6 +2296,110 @@ function altWheel(scene: Scene, t: number): WheelState {
   };
 }
 
+/**
+ * The reference: while it reads the program, chips land in their sectors and
+ * `lowest` is ringed (nothing while it is still `LAP`); the needle stays
+ * hidden, as nothing is walked. For the formula it laps once for
+ * `program.length * LAP`, then turns back `LAP - lowest` sectors, onto `lowest`.
+ */
+function lowestWheel(scene: Scene, t: number): WheelState {
+  const { model, schedule, theme } = scene;
+  const pass = model.lowest!;
+  const s = schedule.read!;
+  const times = schedule.lowest!;
+  const landed = landedBy(s, t);
+  const lowest = lowestAt(pass, landed);
+  const heat = landingHeat(s, model.input, t, landed);
+  const trails: WheelState["trails"] = [];
+  const back = AMOUNT - pass.lowest;
+  let steps = 0;
+  let hub: WheelState["hub"] = { text: COLORS[0]!, color: theme.hues[0]!.text, alpha: 1 };
+
+  if (t >= times.lapAt) {
+    const lap = ease(progress(t, times.lapAt, times.lapEnd));
+    if (back === 0 || t < times.backAt) {
+      steps = lap * AMOUNT;
+      const glow = 1 - Math.max(0, t - times.lapEnd) / LAND_GLOW;
+      if (glow > 0) {
+        trails.push({ from: 0, to: steps, alpha: glow });
+        hub = { text: `+${fmt(pass.n * AMOUNT)}`, color: theme.accent, alpha: 1 };
+      }
+      if (lap >= 1) heat[0] = Math.max(heat[0]!, glow);
+    } else {
+      const q = ease(progress(t, times.backAt, times.backEnd));
+      steps = AMOUNT - q * back;
+      const glow = 1 - Math.max(0, t - times.backEnd) / LAND_GLOW;
+      if (glow > 0) {
+        trails.push({ from: AMOUNT, to: steps, alpha: glow, back: true });
+        hub = { text: `−${back}`, color: theme.accent, alpha: 1 };
+      } else {
+        hub = { text: COLORS[pass.lowest]!, color: theme.hues[pass.lowest]!.text, alpha: 1 };
+      }
+      if (q >= 1) heat[pass.lowest] = Math.max(heat[pass.lowest]!, glow);
+    }
+  }
+  if (t >= times.answerAt) hub = { text: fmt(model.total), color: theme.accent, alpha: 1 };
+
+  // `lowest` stays ringed until the needle gets back to it.
+  const marks: WheelState["marks"] =
+    lowest < AMOUNT ? [{ color: lowest, found: true, alpha: 1 - ease(progress(t, times.backAt, times.backEnd)) }] : [];
+  return { steps, heat, trails, marks, hub, needle: progress(t, schedule.sumStart - 0.4, times.lapAt) };
+}
+
+/**
+ * Joel's robot: the needle turns to each hit as it lands (a full lap for the
+ * same colour), the ranking being tried is a dashed ghost needle (marked once
+ * `indexOf` answers), and a colour with nothing left in the string goes dashed.
+ */
+function simWheel(scene: Scene, t: number, st: SimState): WheelState {
+  const { model, schedule, theme } = scene;
+  const steps = model.sim!.steps;
+  const times = schedule.sim!;
+  const landed = lastAtOrBefore(times.landAt, t) + 1;
+  const before = landed > 0 ? steps[landed - 1]!.totalAfter : 0;
+  const current = landed > 0 ? steps[landed - 1]!.color : 0;
+  const trails: WheelState["trails"] = [];
+  const heat = emptyHeat();
+  let needle = before;
+  let hub: WheelState["hub"] = { text: COLORS[current]!, color: theme.hues[current]!.text, alpha: 1 };
+
+  // The previous turn fades out...
+  if (landed > 0) {
+    const glow = 1 - (t - times.landAt[landed - 1]!) / LAND_GLOW;
+    if (glow > 0) {
+      const d = steps[landed - 1]!.distance;
+      trails.push({ from: before - d, to: before, alpha: glow });
+      hub = { text: `+${d}`, color: theme.accent, alpha: 1 };
+      heat[current] = glow;
+    }
+  }
+  // ...while the next one turns.
+  if (landed < steps.length) {
+    const end = times.landAt[landed]!;
+    const p = ease(progress(t, end - times.sweep, end));
+    if (p > 0) {
+      const d = steps[landed]!.distance;
+      needle = before + p * d;
+      trails.push({ from: before, to: needle, alpha: 1 });
+      hub = { text: `+${d}`, color: theme.accent, alpha: 1 };
+    }
+  }
+
+  let probe: WheelState["probe"];
+  const step = steps[st.k];
+  if (step && st.j >= 0) {
+    const pr = step.probes[st.j]!;
+    probe = { color: pr.color, found: pr.pos !== -1, pending: st.scan < 1, alpha: 1 };
+  } else if (step && st.lifted && t < times.landAt[st.k]!) {
+    // The hit stays ringed until the chip gets there.
+    probe = { color: step.color, found: true, alpha: 1 - progress(t, times.liftAt[st.k]!, times.landAt[st.k]!) };
+  }
+  // Every sector comes back for the answer.
+  const back = 1 - progress(t, times.end, schedule.sumStart);
+  const gone = times.lastOf.map((k) => back * (k < 0 ? 1 : progress(t, times.closeAt[k]!, times.closeAt[k]! + times.close)));
+  return { steps: needle, heat, trails, hub, probe, gone };
+}
+
 // --- frame ---------------------------------------------------------------------------
 
 function draw(scene: Scene, t: number) {
@@ -1696,7 +2407,28 @@ function draw(scene: Scene, t: number) {
   ctx.clearRect(0, 0, width, height);
   const picked = progress(t, schedule.sumStart - 0.4, schedule.sumStart + 0.2);
 
-  if (model.alt) {
+  if (model.sim) {
+    // Joel's: the robot moves one hit at a time, deleting it from the string.
+    const st = simState(scene, t);
+    drawRankings(scene, t, st);
+    drawCounter(scene, `${fmt(simRemaining(scene, st))} LEFT`);
+    const wheel = simWheel(scene, t, st);
+    if (t >= schedule.sumStart) wheel.hub = { text: fmt(model.total), color: scene.theme.accent, alpha: 1 };
+    drawWheel(scene, wheel, 1 - 0.4 * picked);
+    drawSimGrid(scene, st);
+    drawSum(scene, t);
+    drawSimFlying(scene, t, st);
+  } else if (model.lowest) {
+    // The reference: read the program for `lowest`, then the formula.
+    const s = schedule.read!;
+    drawTape(scene, t, s, model.input, "PROGRAM →");
+    drawCounter(scene, `${fmt(spawnedBy(s, t))} READ`);
+    drawWheel(scene, lowestWheel(scene, t), 1 - 0.4 * picked);
+    drawLowestTable(scene, t, picked);
+    drawLowestCaption(scene, t);
+    drawSum(scene, t);
+    drawFlying(scene, t, s, model.input);
+  } else if (model.alt) {
     // Part 2's alternative: count, find the edge case, then the formula.
     const c = schedule.count!;
     if (t < schedule.scanStart) {
@@ -1742,7 +2474,7 @@ function draw(scene: Scene, t: number) {
     const moves = model.walk!.moves;
     const landed = landedBy(s, t);
     drawTape(scene, t, s, moves, "INPUT →");
-    drawCounter(scene, `SUM ${fmt(landed > 0 ? model.walk!.sumAfter[landed - 1]! : 0)}`);
+    drawCounter(scene, `${walkCodeOf(model.variant).counter} ${fmt(landed > 0 ? model.walk!.sumAfter[landed - 1]! : 0)}`);
     drawWheel(scene, walkWheel(scene, t, landed), 1 - 0.4 * picked);
     drawHistogram(scene, t, landed, 1, picked);
     drawFlying(scene, t, s, moves);
@@ -1761,9 +2493,31 @@ function statusAt(scene: Scene, t: number): string {
       const plural = end.sectors === 1 ? "" : "s";
       return `${fmt(model.alt.n - 1)} full laps, then ${end.sectors} sector${plural} on to ${COLORS[end.color]}`;
     }
+    if (model.lowest) {
+      const back = AMOUNT - model.lowest.lowest;
+      const laps = `${fmt(model.lowest.n)} full laps`;
+      return back > 0 ? `${laps}, then ${back} back to ${COLORS[model.lowest.lowest]}` : laps;
+    }
+    if (model.sim) return "The string is empty";
     return model.groups ? "Adding up the rows" : "Adding up the distances";
   }
 
+  if (model.sim) {
+    const st = simState(scene, t);
+    const step = model.sim.steps[st.k];
+    if (!step) return "The string is empty";
+    const move = `Move ${fmt(st.k + 1)} / ${fmt(model.input.length)}`;
+    if (st.lifted) return `${move} · ${COLORS[step.from]} → ${COLORS[step.color]} +${step.distance}`;
+    if (st.j < 0) return move;
+    const probe = step.probes[st.j]!;
+    const asked = `ranking ${probe.ranking}: indexOf('${COLORS[probe.color]}')`;
+    return `${move} · ${asked}${st.scan >= 1 ? ` = ${probe.pos}` : ""}`;
+  }
+  if (model.lowest) {
+    if (t >= schedule.scanStart) return "lowest is the smallest color after r";
+    const landed = landedBy(schedule.read!, t);
+    return `${fmt(landed)} / ${fmt(model.input.length)} colors read · lowest ${lowestAt(model.lowest, landed)}`;
+  }
   if (model.alt) {
     const counted = `${fmt(landedBy(schedule.count!, t))} / ${fmt(model.input.length)} moves counted`;
     return t < schedule.scanStart ? counted : "Skipping the empty colors right after r";
@@ -1772,7 +2526,7 @@ function statusAt(scene: Scene, t: number): string {
     const w = model.walk!;
     const landed = landedBy(schedule.walk!, t);
     const sum = landed > 0 ? w.sumAfter[landed - 1]! : 0;
-    return `${fmt(landed)} / ${fmt(w.moves.length)} moves · sum ${fmt(sum)}`;
+    return `${fmt(landed)} / ${fmt(w.moves.length)} moves · ${walkCodeOf(model.variant).sum} ${fmt(sum)}`;
   }
   if (t < schedule.orderStart) {
     return `${fmt(landedBy(schedule.count!, t))} / ${fmt(model.input.length)} moves counted`;
@@ -1787,6 +2541,19 @@ function statusAt(scene: Scene, t: number): string {
 
 function chapters(model: Day2Model, schedule: Schedule): Chapter[] {
   const total = { label: "Total", start: schedule.sumStart };
+  if (model.sim) {
+    // One per run of a colour: `r×5`, then each jump and its run.
+    const { steps } = model.sim;
+    const { blocks, start } = schedule.sim!;
+    return [
+      ...blocks.map((k, b) => ({
+        label: `${COLORS[steps[k]!.color]}×${fmt((blocks[b + 1] ?? steps.length) - k)}`,
+        start: b === 0 ? 0 : start[k]!,
+      })),
+      total,
+    ];
+  }
+  if (model.lowest) return [{ label: "Read", start: 0 }, total];
   if (!schedule.count) return [{ label: "Walk", start: 0 }, total];
   if (model.alt) return [{ label: "Count", start: 0 }, { label: "Skipped colors", start: schedule.scanStart }, total];
   return [
@@ -1797,30 +2564,55 @@ function chapters(model: Day2Model, schedule: Schedule): Chapter[] {
   ];
 }
 
+type Vars = Record<string, string | number>;
+
+/** One move of part 1's walk, for a file's variables: move `i` (0-based), once added or still turning. */
+interface WalkVarsAt {
+  walk: Walk;
+  i: number;
+  /** Its distance has been added. */
+  done: boolean;
+}
+
 /** How a part 1 file names its loop: the lines it runs and its variables. */
-interface WalkCode {
+export interface WalkCode {
+  /** Reading the input, before the loop. */
   start: string;
+  /** Building what the loop needs, after `start` (Arnau's `cheatmap`). */
+  prepare?: string;
+  /** Before the first move. */
   init: string;
+  /** While the needle turns: the distance being worked out. */
   step: string;
+  /** The second half of a full turn, for a file that turns 0 into 6 on its own line. */
+  lap?: string;
+  /** Once a move has landed. */
   added: string;
   print: string;
-  move: string;
-  current: string;
-  distance: string;
+  /** What the file calls the sum (the counter and the status use it). */
   sum: string;
+  /** The counter's label, top right. */
+  counter: string;
+  initVars: Vars;
+  vars(at: WalkVarsAt): Vars;
 }
 
 /** `day-2/day2-1-aleix.ts`. */
-const WALK_CODE: WalkCode = {
+const ALEIX_WALK_CODE: WalkCode = {
   start: "const moves",
   init: "let current: number = 0",
   step: "const distance = ((move",
   added: "sum += distance",
   print: "console.log(sum)",
-  move: "move",
-  current: "current",
-  distance: "distance",
   sum: "sum",
+  counter: "SUM",
+  initVars: { current: colorVar(0), sum: 0 },
+  vars: ({ walk, i, done }) => ({
+    move: colorVar(walk.moves[i]!),
+    current: colorVar(done ? walk.moves[i]! : walk.from[i]!),
+    distance: walk.distance[i]!,
+    sum: done ? walk.sumAfter[i]! : walk.sumAfter[i]! - walk.distance[i]!,
+  }),
 };
 
 /** The reference solution, `day-2/day2-1-reference.ts`: the step and the sum are one line. */
@@ -1830,37 +2622,82 @@ const REFERENCE_WALK_CODE: WalkCode = {
   step: "total += stepsBetween(position, colour)",
   added: "position = colour",
   print: "console.log(total)",
-  move: "colour",
-  current: "position",
-  distance: "stepsBetween(position, colour)",
   sum: "total",
+  counter: "TOTAL",
+  initVars: { position: colorVar(0), total: 0 },
+  vars: ({ walk, i, done }) => ({
+    colour: colorVar(walk.moves[i]!),
+    position: colorVar(done ? walk.moves[i]! : walk.from[i]!),
+    "stepsBetween(position, colour)": walk.distance[i]!,
+    total: done ? walk.sumAfter[i]! : walk.sumAfter[i]! - walk.distance[i]!,
+  }),
 };
+
+/**
+ * `day-2/day2-1-arnau.ts`: an `r` goes in front of the input, so its loop
+ * reads pairs from `i = 1` and looks each one up in `cheatmap`, the 6×6 table
+ * of distances it built first. Move `k` of the walk is his `i = k + 1`.
+ */
+const ARNAU_WALK_CODE: WalkCode = {
+  start: "const input = ('r' + file).split('')",
+  prepare: "cheatmap.set(",
+  init: "var res = 0",
+  step: "res += cheatmap.get(input[i - 1] + input[i])!",
+  added: "for (var i = 1; i < input.length; i++)",
+  print: "console.log(res)",
+  sum: "res",
+  counter: "RES",
+  initVars: { "input[0]": "'r'", res: 0 },
+  vars: ({ walk, i, done }) => ({
+    i: i + 1,
+    "input[i - 1] + input[i]": `'${COLORS[walk.from[i]!]}${COLORS[walk.moves[i]!]}'`,
+    "cheatmap.get(…)": walk.distance[i]!,
+    res: done ? walk.sumAfter[i]! : walk.sumAfter[i]! - walk.distance[i]!,
+  }),
+};
+
+/** Joel's `day-2/day2-1-joel.java`: a 0 is a full lap on its own line. */
+const JOEL_WALK_CODE: WalkCode = {
+  start: "String instructions = Files.readString(path).trim()",
+  init: "int currentPosIdx = 0",
+  step: "int distanceMoved = (nextIdx - currentPosIdx + sizePattern) % sizePattern",
+  lap: "if (distanceMoved == 0) { distanceMoved = sizePattern; }",
+  added: "totalDistanceRobot += distanceMoved",
+  print: 'System.out.println("Total distance traveled: " + totalDistanceRobot)',
+  sum: "totalDistanceRobot",
+  counter: "TOTAL",
+  initVars: { totalDistanceRobot: 0, currentPosIdx: colorVar(0) },
+  vars: ({ walk, i, done }) => ({
+    i,
+    nextChar: `'${COLORS[walk.moves[i]!]}'`,
+    nextIdx: colorVar(walk.moves[i]!),
+    currentPosIdx: colorVar(done ? walk.moves[i]! : walk.from[i]!),
+    distanceMoved: walk.distance[i]!,
+    totalDistanceRobot: done ? walk.sumAfter[i]! : walk.sumAfter[i]! - walk.distance[i]!,
+  }),
+};
+
+/** Part 1's code by variant ("" is Aleix's). */
+export const WALK_CODES: Record<string, WalkCode> = {
+  "": ALEIX_WALK_CODE,
+  arnau: ARNAU_WALK_CODE,
+  joel: JOEL_WALK_CODE,
+  reference: REFERENCE_WALK_CODE,
+};
+
+const walkCodeOf = (variant: string | undefined) => WALK_CODES[variant ?? ""] ?? ALEIX_WALK_CODE;
 
 /** Part 1's loop. */
 function walkTrace(walk: Walk, s: Stream, t: number, code: WalkCode): Trace {
   const landed = landedBy(s, t);
   if (landed < walk.moves.length && t >= landAt(s, landed) - s.sweep) {
-    return {
-      line: code.step,
-      vars: {
-        [code.move]: colorVar(walk.moves[landed]!),
-        [code.current]: colorVar(walk.from[landed]!),
-        [code.distance]: walk.distance[landed]!,
-        [code.sum]: landed > 0 ? walk.sumAfter[landed - 1]! : 0,
-      },
-    };
+    // A full lap gets its own line in Joel's, once the modulo has given 0.
+    const late = t >= landAt(s, landed) - s.sweep / 2;
+    const line = code.lap && late && walk.distance[landed] === AMOUNT ? code.lap : code.step;
+    return { line, vars: code.vars({ walk, i: landed, done: false }) };
   }
-  if (landed === 0) return { line: code.init, vars: { [code.current]: colorVar(0), [code.sum]: 0 } };
-  const i = landed - 1;
-  return {
-    line: code.added,
-    vars: {
-      [code.move]: colorVar(walk.moves[i]!),
-      [code.current]: colorVar(walk.moves[i]!),
-      [code.distance]: walk.distance[i]!,
-      [code.sum]: walk.sumAfter[i]!,
-    },
-  };
+  if (landed === 0) return { line: code.init, vars: code.initVars };
+  return { line: code.added, vars: code.vars({ walk, i: landed - 1, done: true }) };
 }
 
 /** Part 2's summing loop over `indexAmount` in `day-2/day2-2-aleix.ts`. */
@@ -1907,57 +2744,107 @@ function altTrace(model: Day2Model, schedule: Schedule, t: number): Trace {
   return { line: probe.empty ? "if (arrCount[i][1] == 0)" : "else break", vars };
 }
 
-/** The lowest colour after red among the first `n` moves; a full lap if none is. */
-function lowestOf(moves: number[], n: number): number {
-  let lowest: number = AMOUNT;
-  for (let i = 0; i < n; i++) {
-    const colour = moves[i]!;
-    if (colour !== 0 && colour < lowest) lowest = colour;
-  }
-  return lowest;
-}
+/** The lines of the reference's part 2, `day-2/day2-2-reference.ts`. */
+export const LOWEST_CODE = {
+  start: "const program = parseProgram(",
+  init: "let lowest = LAP",
+  check: "if (colour !== 0 && colour < lowest) lowest = colour",
+  print: "console.log(program.length * LAP - (LAP - lowest))",
+};
 
 /**
- * The reference solution, `day-2/day2-2-reference.ts`: the same formula as
- * Arnau's, written as `n × 6 − (6 − lowest)` with `lowest = 1 + edgecase`.
- * It finds `lowest` while it reads the program, so the trace follows the
- * count and stays on the answer while the colours after red are looked at.
+ * The reference's part 2: `lowest` follows the chips as they land (each one
+ * is a turn of its `for`), then the formula is logged.
  */
-function referenceAltTrace(model: Day2Model, schedule: Schedule, t: number): Trace {
-  const alt = model.alt!;
-  const c = schedule.count!;
-  if (t < schedule.scanStart) {
-    const spawned = spawnedBy(c, t);
-    if (spawned === 0) return { line: "const program = parseProgram(" };
-    const colour = model.input[spawned - 1]!;
-    return {
-      line: "if (colour !== 0 && colour < lowest) lowest = colour",
-      vars: { colour: colorVar(colour), lowest: lowestOf(model.input, spawned) },
-    };
-  }
-  const vars: Record<string, number> = { "program.length": alt.n, lowest: 1 + alt.edgecase };
-  if (t >= schedule.sumStart) vars.answer = model.total;
-  return { line: "console.log(program.length", vars };
-}
-
-/**
- * Which line of `day-2/day2-1-aleix.ts` (or `day2-2-aleix.ts`, `day2-2-arnau.ts`, the reference
- * `day2-1-reference.ts` and `day2-2-reference.ts`) is running at `t`, matched by its text.
- */
-function trace(model: Day2Model, schedule: Schedule, t: number): Trace {
-  const reference = model.variant === "reference";
-  if (model.alt) return reference ? referenceAltTrace(model, schedule, t) : altTrace(model, schedule, t);
-  const walkCode = reference ? REFERENCE_WALK_CODE : WALK_CODE;
+function lowestTrace(model: Day2Model, schedule: Schedule, t: number): Trace {
+  const pass = model.lowest!;
+  const s = schedule.read!;
   if (t >= schedule.sumStart) {
-    return model.walk ? { line: walkCode.print, vars: { [walkCode.sum]: model.total } } : { line: "console.log(sum)", vars: { sum: model.total } };
+    const vars: Vars = { "program.length": pass.n, LAP: AMOUNT, lowest: pass.lowest };
+    if (t >= schedule.lowest!.answerAt) vars.answer = model.total;
+    return { line: LOWEST_CODE.print, vars };
   }
+  if (t < s.start / 2) return { line: LOWEST_CODE.start, vars: { "program.length": pass.n } };
+  const landed = landedBy(s, t);
+  if (landed === 0) return { line: LOWEST_CODE.init, vars: { lowest: AMOUNT } };
+  const colour = model.input[landed - 1]!;
+  return { line: LOWEST_CODE.check, vars: { colour: colorVar(colour), lowest: pass.lowestAfter[landed - 1]! } };
+}
 
-  const c = schedule.count;
-  if (!c) {
-    const s = schedule.walk!;
-    if (t < s.start) return { line: walkCode.start };
-    return walkTrace(model.walk!, s, t, walkCode);
+/** The lines of Joel's part 2, `day-2/day2-2-joel.java`. */
+export const SIM_CODE = {
+  start: "String instructions = Files.readString(path).trim()",
+  init: "int currentPosIdx = 0",
+  probe: "int posBestInRanking = instructions.indexOf(charAtMaxDistanceAtRanking(",
+  found: "if(posBestInRanking != -1){",
+  next: "int nextPos = waypointPatternColors.indexOf(instructions.charAt(posBestInRanking))",
+  distance: "int distanceMoved = (nextPos - currentPosIdx + sizePattern) % sizePattern",
+  lap: "if (distanceMoved == 0) { distanceMoved = sizePattern; }",
+  add: "totalDistanceRobot += distanceMoved",
+  move: "currentPosIdx = nextPos",
+  delete: "sb.deleteCharAt(posBestInRanking)",
+  print: 'System.out.println("Total distance traveled: " + totalDistanceRobot)',
+};
+
+/**
+ * Joel's part 2, move by move: each probe is the `indexOf` line, then its
+ * `if` once it answered; the hit works out `nextPos` and `distanceMoved` while
+ * it flies, adds and moves when it lands, and is deleted as the gap closes.
+ */
+function simTrace(scene: Scene, t: number): Trace {
+  const { model, schedule } = scene;
+  const sim = model.sim!;
+  const times = schedule.sim!;
+  if (t >= schedule.sumStart) return { line: SIM_CODE.print, vars: { totalDistanceRobot: model.total } };
+  const st = simState(scene, t);
+  const step = sim.steps[st.k];
+  if (!step) return { line: SIM_CODE.print, vars: { totalDistanceRobot: model.total } };
+  const before = step.totalAfter - step.distance;
+  if (st.j < 0 && !st.lifted) {
+    if (t < (times.start[0] ?? 0) / 2) return { line: SIM_CODE.start, vars: { "instructions.length()": step.length } };
+    return { line: SIM_CODE.init, vars: { totalDistanceRobot: 0, currentPosIdx: colorVar(0) } };
   }
+  const base = { totalDistanceRobot: before, currentPosIdx: colorVar(step.from) };
+  if (!st.lifted) {
+    const probe = step.probes[st.j]!;
+    const vars: Vars = { ...base, ranking: probe.ranking, "charAtMaxDistanceAtRanking(…)": `'${COLORS[probe.color]}'` };
+    if (st.scan < 1) return { line: SIM_CODE.probe, vars };
+    return { line: SIM_CODE.found, vars: { ...vars, posBestInRanking: probe.pos } };
+  }
+  const k = st.k;
+  const read = { posBestInRanking: step.pos, nextPos: colorVar(step.color) };
+  if (t < times.landAt[k]! - times.sweep) return { line: SIM_CODE.next, vars: { ...base, ...read } };
+  if (t < times.landAt[k]!) {
+    const late = t >= times.landAt[k]! - times.sweep / 2;
+    const line = late && step.distance === AMOUNT ? SIM_CODE.lap : SIM_CODE.distance;
+    return { line, vars: { ...base, ...read, distanceMoved: step.distance } };
+  }
+  const moved = { totalDistanceRobot: step.totalAfter, currentPosIdx: colorVar(step.color), distanceMoved: step.distance };
+  if (t < times.closeAt[k]! + times.close * 0.3) return { line: SIM_CODE.add, vars: { ...moved, posBestInRanking: step.pos } };
+  if (t < times.closeAt[k]! + times.close * 0.5) return { line: SIM_CODE.move, vars: { ...moved, posBestInRanking: step.pos } };
+  return { line: SIM_CODE.delete, vars: { ...moved, posBestInRanking: step.pos, "instructions.length()": step.length - 1 } };
+}
+
+/**
+ * Which line of the replayed file is running at `t`, matched by its text:
+ * `day-2/day2-P-aleix.ts` (or the variant's own file: Arnau's, Joel's Java,
+ * the reference).
+ */
+function trace(scene: Scene, t: number): Trace {
+  const { model, schedule } = scene;
+  if (model.sim) return simTrace(scene, t);
+  if (model.lowest) return lowestTrace(model, schedule, t);
+  if (model.alt) return altTrace(model, schedule, t);
+  if (model.walk) {
+    const code = walkCodeOf(model.variant);
+    if (t >= schedule.sumStart) return { line: code.print, vars: { [code.sum]: model.total } };
+    const s = schedule.walk!;
+    if (t < s.start) return { line: code.prepare && t >= s.start / 2 ? code.prepare : code.start };
+    return walkTrace(model.walk, s, t, code);
+  }
+  if (t >= schedule.sumStart) return { line: "console.log(sum)", vars: { sum: model.total } };
+
+  const c = schedule.count!;
 
   if (t < schedule.orderStart) {
     const spawned = spawnedBy(c, t);
@@ -2059,7 +2946,42 @@ function soundCues(model: Day2Model, schedule: Schedule): SoundCue[] {
     }
   };
 
-  if (model.groups) {
+  if (model.sim) {
+    // Joel's: every -1 ticks, the hit pops out of the string, the needle ticks
+    // to it and the landing rings like part 1's (a bell for a full lap).
+    const times = schedule.sim!;
+    model.sim.steps.forEach((step, k) => {
+      step.probes.forEach((probe, j) => {
+        if (probe.pos !== -1) return;
+        const at = times.start[k]! + (j + SCAN_SHARE) * times.probe[k]!;
+        cues.push({ at, sound: "tick", pitch: scaleStep(-2), gain: 0.7, pan: pan(probe.color) });
+      });
+      cues.push({ at: times.liftAt[k]!, sound: "pop", gain: 0.4, pitch: scaleStep(k % 3) });
+      const end = times.landAt[k]!;
+      sweepTicks(end - times.sweep, times.sweep, step.totalAfter - step.distance, step.distance);
+      const color = step.color;
+      if (step.distance === AMOUNT) cues.push({ at: end, sound: "ding", gain: 0.55, pan: pan(color), pitch: note(color) });
+      else cues.push({ at: end, sound: "coin", gain: 0.85, pan: pan(color), pitch: note(color) });
+    });
+  } else if (model.lowest) {
+    // The reference: every colour read lands with its note, a bell when it lowers `lowest`;
+    // then a lap that rings red and the turn back to `lowest`.
+    const pass = model.lowest;
+    const s = schedule.read!;
+    const times = schedule.lowest!;
+    takeOffCues(cues, s);
+    model.input.forEach((color, i) => {
+      const lowered = pass.lowestAfter[i] !== lowestAt(pass, i);
+      cues.push({ at: landAt(s, i), sound: lowered ? "ding" : "coin", gain: lowered ? 0.7 : 0.6, pan: pan(color), pitch: note(color) });
+    });
+    sweepTicks(times.lapAt, LAP_SPIN, 0, AMOUNT);
+    cues.push({ at: times.lapEnd, sound: "ding", gain: 0.6, pan: pan(0), pitch: note(0) });
+    const back = AMOUNT - pass.lowest;
+    if (back > 0) {
+      sweepTicks(times.backAt, times.backEnd - times.backAt, pass.lowest, back);
+      cues.push({ at: times.backEnd, sound: "coin", gain: 0.85, pan: pan(pass.lowest), pitch: note(pass.lowest) });
+    }
+  } else if (model.groups) {
     // Per row: a full lap that rings the colour's bell, then the jump to the next colour.
     let steps = 0;
     model.groups.forEach((group, k) => {
@@ -2141,9 +3063,9 @@ export default defineVisualization({
       return;
     }
 
-    // Only part 2's closed formulas (`day2-2-arnau.ts`, `day2-2-reference.ts`) are
-    // drawn differently: part 1's alternatives turn the same needle (Arnau's
-    // reads each turn from a 6×6 table), only the reference's code trace has its own lines.
+    // Part 2's alternatives each have their own drawing (Arnau's formula, the
+    // reference's `lowest`, Joel's simulation). Part 1's turn the same needle
+    // (Arnau's reads each turn from a 6×6 table): only their code traces differ.
     const model = solve(moves, part, variant);
     if (model.groups?.length === 0) {
       status("No red moves: part 2 has nowhere to start");
@@ -2173,17 +3095,32 @@ export default defineVisualization({
     // Colours come from the page's CSS variables: read them again in the new theme.
     onThemeChange(() => (scene.theme = readTheme(canvas, ctx)));
 
-    const streams = [schedule.count, schedule.walk].filter((s): s is Stream => s !== undefined);
+    const streams = [schedule.count, schedule.walk, schedule.read].filter((s): s is Stream => s !== undefined);
     const timeline: Timeline = {
       duration: schedule.duration,
       draw: (t) => draw(scene, t),
       autoSpeed(t) {
+        const sim = schedule.sim;
+        if (sim) {
+          // Each run of one colour is its own stream: it starts at 1× (the jump's
+          // probes) and brakes before the next jump. A move takes longer than a
+          // chip of a stream (it never overlaps the next), so it speeds up sooner.
+          const pacing = (1.5 * (pace.spawn * SIM_SCAN + sim.fly + sim.close)) / pace.spawn;
+          const k = lastAtOrBefore(sim.start, t);
+          if (k < 0 || t > sim.end) return 1;
+          const b = lastAtOrBefore(sim.blocks, k);
+          const first = sim.blocks[b]!;
+          const next = sim.blocks[b + 1];
+          const until = next === undefined ? sim.end : sim.start[next]!;
+          const moves = k - first + (t - sim.start[k]!) / ((sim.start[k + 1] ?? sim.end) - sim.start[k]!);
+          return Math.min(pace.autoSpeed(moves * pacing), brake(until - t));
+        }
         const s = streams.find((s) => t >= s.start && t <= s.end);
         if (!s) return 1;
         return Math.min(pace.autoSpeed((t - s.start) / s.spawn), brake(s.end - t));
       },
       chapters: chapters(model, schedule),
-      trace: (t) => trace(model, schedule, t),
+      trace: (t) => trace(scene, t),
       cues: soundCues(model, schedule),
     };
     play(timeline);

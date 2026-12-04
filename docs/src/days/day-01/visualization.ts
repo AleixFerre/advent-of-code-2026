@@ -729,14 +729,19 @@ interface CodeLines {
   num: string;
   current: string;
   size: string;
-  /** The three picked entries and the answer. */
+  /**
+   * The map only exists once counting is over (Joel's `collect` returns it):
+   * no count so far nor growing size while counting, just the line.
+   */
+  mapAfterCounting?: true;
+  /** The three picked entries and the answer (none when the code never multiplies). */
   picked: string;
-  answer: string;
+  answer?: string;
 }
 
 /**
  * The lines of `day1-1-aleix.ts` / `day1-2-aleix.ts`, or of an alternative: "arnau" is
- * Arnau's `day1-1-arnau.ts`, "joel" Joel's `day1-1-joel.ts`, "reference" the
+ * Arnau's `day1-1-arnau.ts`, "joel" Joel's `day1-1-joel.java`, "reference" the
  * reference `day1-1-reference.ts` (and their `-2` twins).
  */
 // The team's two parts share their line texts: only the comparator differs.
@@ -776,7 +781,9 @@ export function codeLines(part: Part, variant?: string): CodeLines {
     };
   }
   // Joel's Java method: it counts with a stream and returns the three entries;
-  // the multiplying happens outside it, so the last steps stay on its return.
+  // the multiplying happens outside it, so the last steps stay on its return
+  // and no product is shown. `counts` is only assigned once `collect` is
+  // done, so while counting only the stream's `line` exists.
   if (variant === "joel") {
     return {
       start: "try (Stream<String> lines",
@@ -789,8 +796,8 @@ export function codeLines(part: Part, variant?: string): CodeLines {
       num: "line",
       current: "counts.get(line)",
       size: "counts.size()",
+      mapAfterCounting: true,
       picked: "limit(3)",
-      answer: "product",
     };
   }
   return {
@@ -822,14 +829,12 @@ function trace(model: Day1Model, schedule: Schedule, code: CodeLines, t: number)
     if (spawned === 0) return { line: code.start };
     const i = spawned - 1;
     const slot = model.slotOf[i]!;
-    return {
-      line: slot === 0 ? code.first : code.again,
-      vars: {
-        [code.num]: model.numbers[i]!,
-        [code.current]: slot === 0 ? "undefined" : slot,
-        [code.size]: bucketsAfter(model, spawned),
-      },
-    };
+    const vars: Record<string, string | number> = { [code.num]: model.numbers[i]! };
+    if (!code.mapAfterCounting) {
+      vars[code.current] = slot === 0 ? "undefined" : slot;
+      vars[code.size] = bucketsAfter(model, spawned);
+    }
+    return { line: slot === 0 ? code.first : code.again, vars };
   }
   if (t < schedule.pickStart) {
     return { line: code.sort, vars: { [code.size]: model.buckets.length } };
@@ -837,12 +842,13 @@ function trace(model: Day1Model, schedule: Schedule, code: CodeLines, t: number)
   if (t < schedule.mulStart) {
     return { line: code.pick, vars: { [code.picked]: values(model.picked) } };
   }
+  const vars: Record<string, string | number> = { [code.picked]: values(model.picked) };
   if (t < schedule.resultEnd) {
-    const vars: Record<string, string | number> = { [code.picked]: values(model.picked) };
-    if (t >= schedule.mulEnd) vars[code.answer] = model.product;
+    if (code.answer && t >= schedule.mulEnd) vars[code.answer] = model.product;
     return { line: code.multiply, vars };
   }
-  return { line: code.print, vars: { [code.answer]: model.product } };
+  // A method that only returns the entries keeps showing them on its return.
+  return { line: code.print, vars: code.answer ? { [code.answer]: model.product } : vars };
 }
 
 // --- sound -----------------------------------------------------------------------
@@ -944,7 +950,7 @@ export default defineVisualization({
       return;
     }
 
-    const model = solve(numbers, part);
+    const model = solve(numbers, part, variant);
     const code = codeLines(part, variant);
     const pace = PACES[version];
     const schedule = createSchedule(numbers.length, pace);

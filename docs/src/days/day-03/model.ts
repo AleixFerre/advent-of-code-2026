@@ -22,8 +22,9 @@
  * a square. Turning `AB` by 90° gives the other two corners, `C = B + (-dc, dr)`
  * and `D = A + (-dc, dr)`, looked up in a set of the trees. Each square is
  * found four times, once from each side, so the answer is `count / 4`. Its
- * bases are every `#` and its candidates the `B` whose `C` and `D` land on the
- * grid (the others can't be in the set: the replay skips them).
+ * bases are every `#` and its candidates every other `#`, those whose `C` or
+ * `D` fall off the grid too: they are looked up all the same, and aren't in
+ * the set.
  *
  * The reference solutions (`day3-1-reference.ts`, `day3-2-reference.ts`) work by
  * pairs too, but only take as `B` the corner next to `A` that sees each square
@@ -33,14 +34,19 @@
  * once `D` would fall off the right edge); in part 2 any later tree in reading order
  * with `dr > 0` and `dc <= 0`, until `D` would fall off the right edge (then
  * no later `B` can bring it back, so the loop stops). No dividing by 4.
+ * Every `B` they try is replayed, `C` off the grid included: `isTree` reads
+ * `undefined` there.
  *
  * A square is the base point `p` plus two sides: `v = (rotation, size)` and
  * `w = (size, -rotation)`, as (row, col). Its corners are `p`, `p + v`,
  * `p + v + w` and `p + w`; part 1 is `rotation = 0`.
  *
- * The solutions also try sizes and tilts with a corner off the grid; those
- * fail on `undefined` straight away. The model only keeps the candidates whose
- * corners are all on the grid, the only ones worth showing.
+ * `day3-1-aleix.ts` and `day3-2-aleix.ts` have no bounds on their loops: from
+ * every base they try every `size` up to the row's width (and in part 2 every
+ * `rotation` from `-size` to `size - 1`), wherever the corners land. Those
+ * off the grid fail on `undefined`, at the first one the `&&` checks. The
+ * model replays them all (`bounded: false`). The other solutions keep their
+ * corners on the grid, and so do their candidates.
  */
 import type { Part } from "../../domain/day";
 
@@ -93,6 +99,13 @@ export interface Day3Model {
   variant: string;
   /** Part 2's alternative, `day3-2-arnau.ts`: `rotation` (its `m`) only goes from 0 up. */
   alt: boolean;
+  /**
+   * Only candidates with every corner on the grid. False for `day3-1-aleix.ts`
+   * and `day3-2-aleix.ts`, whose loops try every `size` from 1 to `cols - 1`
+   * (and in part 2 every `rotation` from `-size` to `size - 1`), corners off
+   * the grid included.
+   */
+  bounded: boolean;
   /** Pairs of `#` (A, B) as a side: Joel's `day3-2-joel.java` and the reference solutions. */
   pairs: boolean;
   /** Times each square is found: 4 for Joel's pairs (once per side), else 1. */
@@ -153,6 +166,24 @@ export function rotationRange(grid: Grid, base: Cell, size: number, part: Part, 
 export function maxSize(grid: Grid, base: Cell): number {
   return Math.min(grid.rows - 1 - base.row, grid.cols - 1 - base.col);
 }
+
+/** Largest size the model's loops try from `base`. */
+export function sizeLimit(model: Day3Model, base: Cell): number {
+  return model.bounded ? maxSize(model.grid, base) : model.grid.cols - 1;
+}
+
+/** Rotations the model's loops try for `size`, as an inclusive range (`lo > hi` when there are none). */
+export function tiltRange(model: Day3Model, base: Cell, size: number): [number, number] {
+  if (model.bounded) return rotationRange(model.grid, base, size, model.part, model.alt);
+  return model.part === 1 ? [0, 0] : [-size, size - 1];
+}
+
+/**
+ * Unbounded, the index of candidate `(size, rotation)` among all the loops
+ * try: part 1 has one per size, part 2 `2 * s` for every size `s` before.
+ */
+const unboundedIndex = (part: Part, size: number, rotation: number) =>
+  part === 1 ? size - 1 : size * (size - 1) + rotation + size;
 
 /** Corners of a square, as its outline: `p`, `p + v`, `p + v + w`, `p + w`. */
 export function cornersOf(base: Cell, size: number, rotation: number): [Cell, Cell, Cell, Cell] {
@@ -223,16 +254,14 @@ export function pairCornersAt(model: Day3Model, k: number, index: number): [Cell
 /** The `index`-th candidate of `base` (sizes ascending, rotations ascending within a size). */
 export function candidateAt(model: Day3Model, base: Cell, index: number): Candidate | undefined {
   let left = index;
-  for (let size = 1; size <= maxSize(model.grid, base); size++) {
-    const [lo, hi] = rotationRange(model.grid, base, size, model.part, model.alt);
+  for (let size = 1; size <= sizeLimit(model, base); size++) {
+    const [lo, hi] = tiltRange(model, base, size);
     const count = Math.max(0, hi - lo + 1);
     if (left < count) return { size, rotation: lo + left };
     left -= count;
   }
   return undefined;
 }
-
-const onGrid = (grid: Grid, c: Cell) => c.row >= 0 && c.row < grid.rows && c.col >= 0 && c.col < grid.cols;
 
 /**
  * Which `B` a pairs solution tries for `A` (both indices into `grid.points`,
@@ -277,9 +306,9 @@ function byColumn(points: Cell[]): number[] {
 }
 
 /**
- * A pairs solution: the `(A, B)` its rule tries, kept when `C` and `D` are on
- * the grid. Every `#` is an `A`, in reading order, or column by column for
- * the reference's part 1.
+ * A pairs solution: every `(A, B)` its rule tries, wherever `C` and `D` land.
+ * Every `#` is an `A`, in reading order, or column by column for the
+ * reference's part 1.
  */
 function solvePairs(grid: Grid, part: Part, variant: string, rule: PairRule): Day3Model {
   const { points } = grid;
@@ -301,7 +330,6 @@ function solvePairs(grid: Grid, part: Part, variant: string, rule: PairRule): Da
       if (!tried) continue;
       const corners = pairCorners(a, b);
       const [, , c, d] = corners;
-      if (!onGrid(grid, c) || !onGrid(grid, d)) continue;
       if (isPoint(grid, c.row, c.col) && isPoint(grid, d.row, d.col)) {
         squares.push({ base: k, size: b.col - a.col, rotation: b.row - a.row, candidate: base.candidates, corners });
         base.squareCount++;
@@ -318,6 +346,7 @@ function solvePairs(grid: Grid, part: Part, variant: string, rule: PairRule): Da
     part,
     variant,
     alt: false,
+    bounded: true,
     pairs: true,
     perSquare,
     grid,
@@ -338,6 +367,8 @@ export function solve(grid: Grid, part: Part, variant = ""): Day3Model {
   const rule = pairRuleOf(part, variant);
   if (rule) return solvePairs(grid, part, variant, rule);
   const alt = part === 2 && variant === "arnau";
+  // `day3-1-aleix.ts` and `day3-2-aleix.ts` try every size (and tilt), on the grid or not.
+  const bounded = variant !== "";
   // Joel's part 1 loops over every cell, last row and column included.
   const everyPoint = part === 1 && variant === "joel";
   const bases: Base[] = [];
@@ -350,18 +381,23 @@ export function solve(grid: Grid, part: Part, variant = ""): Day3Model {
     const base: Base = { ...point, candidates: 0, firstSquare: squares.length, squareCount: 0 };
     const index = bases.push(base) - 1;
 
+    // Squares can only be on the grid: only those candidates are looked at.
+    // Unbounded, they are numbered among all the loops try.
     for (let size = 1; size <= maxSize(grid, point); size++) {
       const [lo, hi] = rotationRange(grid, point, size, part, alt);
       for (let rotation = lo; rotation <= hi; rotation++) {
+        const candidate = bounded ? base.candidates : unboundedIndex(part, size, rotation);
         const corners = cornersOf(point, size, rotation);
         if (corners.every((corner) => isPoint(grid, corner.row, corner.col))) {
-          squares.push({ base: index, size, rotation, candidate: base.candidates, corners });
+          squares.push({ base: index, size, rotation, candidate, corners });
           base.squareCount++;
         }
         base.candidates++;
       }
     }
+    // `size < table[i].length` (and `rotation` from `-size` to `size - 1`): the next one is past the last.
+    if (!bounded) base.candidates = unboundedIndex(part, grid.cols, -grid.cols);
   }
 
-  return { part, variant, alt, pairs: false, perSquare: 1, grid, bases, squares, total: squares.length };
+  return { part, variant, alt, bounded, pairs: false, perSquare: 1, grid, bases, squares, total: squares.length };
 }
