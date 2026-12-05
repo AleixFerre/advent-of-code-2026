@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { formatTime, overallScore, rankPart, referenceOf, reviewedParts, standings, type SolutionReview } from "./review";
+import { crownsOver, crownTally, fastestTimes, formatTime, performanceIn, overallScore, rankPart, referenceOf, reviewedParts, standings, type SolutionReview } from "./review";
 
 const solution = (correctness: number, readability: number, performance: number, idiomatic: number): SolutionReview => ({
   approach: "",
@@ -8,8 +8,11 @@ const solution = (correctness: number, readability: number, performance: number,
   cons: [],
 });
 
-test("overallScore is the mean of the criteria, to one decimal", () => {
-  expect(overallScore(solution(8, 5, 8, 4).scores)).toBe(6.3);
+test("overallScore weighs correctness 4, performance 3, readability 2 and idiomatic 1, to one decimal", () => {
+  expect(overallScore(solution(8, 5, 8, 4).scores)).toBe(7);
+  expect(overallScore(solution(10, 0, 0, 0).scores)).toBe(4);
+  expect(overallScore(solution(0, 0, 0, 10).scores)).toBe(1);
+  expect(overallScore(solution(7, 9, 10, 8).scores)).toBe(8.4);
   expect(overallScore(solution(10, 10, 10, 10).scores)).toBe(10);
 });
 
@@ -24,7 +27,8 @@ describe("rankPart", () => {
   });
 
   test("an equal note goes to the more correct solution", () => {
-    const ranking = rankPart({ problem: "", solutions: { Aleix: solution(6, 7, 10, 7), Joel: solution(10, 7, 6, 7) } });
+    // Both 7.5: 4·6 + 3·10 and 4·9 + 3·6 are both 54.
+    const ranking = rankPart({ problem: "", solutions: { Aleix: solution(6, 7, 10, 7), Joel: solution(9, 7, 6, 7) } });
     expect(ranking.map((r) => [r.rank, r.author.name])).toEqual([
       [1, "Joel"],
       [2, "Aleix"],
@@ -83,5 +87,54 @@ describe("the reference solution", () => {
   test("stays out of the standings", () => {
     const rows = standings(reviewedParts([{ number: 1, review: { 1: part } }]));
     expect(rows.map((row) => row.author.name)).toEqual(["Arnau"]);
+  });
+});
+
+describe("performance against the part's fastest solution", () => {
+  const timed = (timeMs: number, scaledMs?: number): SolutionReview => ({
+    ...solution(10, 10, 10, 10),
+    timeMs,
+    ...(scaledMs === undefined ? {} : { scaledMs }),
+  });
+  const part = { problem: "", solutions: { Reference: timed(2, 20), Joel: timed(1, 10), Arnau: timed(4, 400) } };
+
+  test("the yardstick is the fastest time on each input, whoever ran it", () => {
+    expect(fastestTimes(part)).toEqual({ timeMs: 1, scaledMs: 10 });
+  });
+
+  test("the reference gets no free 10: it is timed like everyone", () => {
+    expect(performanceIn(part, part.solutions.Joel)).toBe(10);
+    expect(performanceIn(part, part.solutions.Reference)).toBe(9);
+    expect(performanceIn(part, part.solutions.Arnau)).toBe(5);
+  });
+});
+
+describe("crowns", () => {
+  const reference = solution(10, 8, 9, 9);
+
+  test("one for each criterion scored above the reference, performance included", () => {
+    expect(crownsOver(solution(10, 9, 7, 10), reference)).toEqual(["readability", "idiomatic"]);
+    expect(crownsOver(solution(10, 7, 10, 6), reference)).toEqual(["performance"]);
+    expect(crownsOver(reference, reference)).toEqual([]);
+  });
+
+  test("none without a reference", () => {
+    expect(crownsOver(solution(10, 10, 10, 10), undefined)).toEqual([]);
+  });
+
+  test("are counted per member and criterion over every part, in team order", () => {
+    const parts = reviewedParts([
+      {
+        number: 1,
+        review: {
+          1: { problem: "", solutions: { Reference: reference, Joel: solution(10, 9, 9, 10), Aleix: solution(9, 7, 9, 9) } },
+          2: { problem: "", solutions: { Reference: reference, Joel: solution(10, 9, 10, 9) } },
+        },
+      },
+    ]);
+    expect(crownTally(parts).map(({ author, crowns, total }) => [author.name, crowns, total])).toEqual([
+      ["Aleix", { correctness: 0, performance: 0, readability: 0, idiomatic: 0 }, 0],
+      ["Joel", { correctness: 0, performance: 1, readability: 2, idiomatic: 1 }, 4],
+    ]);
   });
 });

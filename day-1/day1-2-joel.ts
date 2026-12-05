@@ -1,8 +1,22 @@
 export async function day1_2_alt2() {
   // Credits to Joel @Apolok99 (ported from Java)
-  const leastThree = await findLeastThreeIds('day-1/input.txt');
-  // His method stops at the three entries: the product the puzzle asks for is the caller's.
-  console.log(leastThree.reduce((product, [id]) => product * Number(id), 1));
+  const filePath = 'day-1/input.txt';
+
+  try {
+    const bottom3 = await findLeastThreeIds(filePath);
+
+    // Java `long` becomes a JS number: three IDs multiplied stay far below 2^53.
+    const IdsMultiplied = bottom3
+      .map((entry) => Number(entry[0])) // mapToLong(Long.parseLong(entry.getKey()))
+      .reduce((a, b) => a * b, 1);
+
+    console.log('The 3 least frequently occurring IDs multiplied: ' + IdsMultiplied);
+
+  } catch (e) {
+    // Only `catch (IOException e)`: anything else propagates.
+    if (!isIOException(e)) throw e;
+    console.error('Error reading the file: ' + (e as Error).message);
+  }
 }
 
 /*
@@ -26,4 +40,9 @@ async function findLeastThreeIds(filePath: string): Promise<[string, number][]> 
   return [...counts.entries()]
     .sort((a, b) => a[1] - b[1])
     .slice(0, 3);
+}
+
+/** A failed read (Bun's errors carry a code like ENOENT), Java's `IOException`. */
+function isIOException(e: unknown): boolean {
+  return typeof (e as { code?: unknown } | null)?.code === 'string';
 }

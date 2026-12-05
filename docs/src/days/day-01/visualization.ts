@@ -734,9 +734,9 @@ interface CodeLines {
    * no count so far nor growing size while counting, just the line.
    */
   mapAfterCounting?: true;
-  /** The three picked entries and the answer (none when the code never multiplies). */
+  /** The three picked entries and the answer, as the code names them. */
   picked: string;
-  answer?: string;
+  answer: string;
 }
 
 /**
@@ -780,24 +780,26 @@ export function codeLines(part: Part, variant?: string): CodeLines {
       answer: "res",
     };
   }
-  // Joel's Java method: it counts with a stream and returns the three entries;
-  // the multiplying happens outside it, so the last steps stay on its return
-  // and no product is shown. `counts` is only assigned once `collect` is
+  // Joel's Java: his method counts with a stream and returns the three
+  // entries into `main`'s `top3` (`bottom3` in part 2), which `main` multiplies
+  // with a `reduce` and prints. `counts` is only assigned once `collect` is
   // done, so while counting only the stream's `line` exists.
   if (variant === "joel") {
+    const picked = part === 1 ? "top3" : "bottom3";
     return {
       start: "try (Stream<String> lines",
       first: "Collectors.counting()",
       again: "Collectors.counting()",
       sort: ".sorted(",
       pick: ".limit(3)",
-      multiply: "Collectors.toList()",
-      print: "Collectors.toList()",
+      multiply: ".reduce(1L, (a, b) -> a * b)",
+      print: "System.out.println(",
       num: "line",
       current: "counts.get(line)",
       size: "counts.size()",
       mapAfterCounting: true,
-      picked: "limit(3)",
+      picked,
+      answer: "IdsMultiplied",
     };
   }
   return {
@@ -844,11 +846,10 @@ function trace(model: Day1Model, schedule: Schedule, code: CodeLines, t: number)
   }
   const vars: Record<string, string | number> = { [code.picked]: values(model.picked) };
   if (t < schedule.resultEnd) {
-    if (code.answer && t >= schedule.mulEnd) vars[code.answer] = model.product;
+    if (t >= schedule.mulEnd) vars[code.answer] = model.product;
     return { line: code.multiply, vars };
   }
-  // A method that only returns the entries keeps showing them on its return.
-  return { line: code.print, vars: code.answer ? { [code.answer]: model.product } : vars };
+  return { line: code.print, vars: { [code.answer]: model.product } };
 }
 
 // --- sound -----------------------------------------------------------------------

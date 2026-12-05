@@ -12,7 +12,7 @@ export interface Rule {
   detail: string;
 }
 
-export type PrincipleIcon = "balance" | "file" | "inbox" | "receipt" | "one" | "layers";
+export type PrincipleIcon = "balance" | "blind" | "file" | "inbox" | "receipt" | "one" | "layers";
 
 /** Rules that hold for every criterion and every member. */
 export const PRINCIPLES: readonly (Rule & { icon: PrincipleIcon })[] = [
@@ -20,6 +20,11 @@ export const PRINCIPLES: readonly (Rule & { icon: PrincipleIcon })[] = [
     icon: "balance",
     label: "Same rules for everyone",
     detail: "A habit costs the same points whoever wrote it, in any language.",
+  },
+  {
+    icon: "blind",
+    label: "Blind review",
+    detail: "The reviewer sees every file under a letter, the reference's too, never who wrote it.",
   },
   {
     icon: "file",
@@ -78,7 +83,7 @@ export const CORRECTNESS: CriterionRubric = {
     { label: "Real input", detail: "The answer on the real input." },
     { label: "Examples", detail: "The answers on the puzzle's examples." },
     { label: "Generated inputs", detail: "Random inputs shaped like the real one, checked against the reference." },
-    { label: "Allowed corner cases", detail: "What the statement allows: a missing colour or value, ties, the edges of a grid." },
+    { label: "Allowed corner cases", detail: "What the statement allows: ties, values at their limits, the edges of a grid." },
     { label: "The whole answer", detail: "Computing it to the end, last step included." },
   ],
   doesNotCount: [
@@ -86,6 +91,8 @@ export const CORRECTNESS: CriterionRubric = {
     { label: "CRLF", detail: "Windows line endings: the inputs have none." },
     { label: "Stray characters", detail: "Characters outside the puzzle's alphabet, and what the code does with them." },
     { label: "Empty input", detail: "Or one too small for the question, like fewer than three IDs." },
+    { label: "Against the rules", detail: "Inputs the statement rules out, like a two-digit operand where it says one digit." },
+    { label: "Missing kinds", detail: "An input without one of the kinds the statement lists, like a keypad with no [bksp]: every listed kind appears at least once." },
     { label: "File path", detail: "Where the input is read from, hard-coded paths included." },
     { label: "Print format", detail: "How the answer is printed." },
   ],
@@ -115,7 +122,7 @@ export const READABILITY: CriterionRubric = {
 };
 
 /**
- * Upper bounds of each performance step: up to 1.5× the reference is a 10, and
+ * Upper bounds of each performance step: up to 1.5× the part's fastest solution is a 10, and
  * from there each doubling of the time costs a point. Past the last bound it's a 1.
  */
 export const PERFORMANCE_STEPS: readonly (readonly [maxRatio: number, score: number])[] = [
@@ -132,13 +139,13 @@ export const PERFORMANCE_STEPS: readonly (readonly [maxRatio: number, score: num
 
 export const PERFORMANCE: CriterionRubric = {
   criterion: "performance",
-  question: "How many times slower than the reference is it?",
+  question: "How many times slower than the fastest solution of the part is it?",
   scale: [
     ...PERFORMANCE_STEPS.map(([max, score]) => ({ score: String(score), level: score, label: `≤ ${max}×` })),
     { score: "1", level: 1, label: `> ${PERFORMANCE_STEPS.at(-1)![0]}×` },
   ],
   counts: [
-    { label: "Real input", detail: "The median time on the real input, divided by the reference's." },
+    { label: "Real input", detail: "The median time on the real input, divided by the fastest solution's, the reference included." },
     { label: "10× input", detail: "The same ratio on an input 10× bigger or more: it shows a worse complexity." },
     { label: "The lower of the two", detail: "The note is the lower of both steps." },
   ],
@@ -172,7 +179,7 @@ export const HABITS: Readonly<Record<"TypeScript" | "Java", readonly Rule[]>> = 
     { label: "has/get/set", detail: "has/get/set or if (!x) where ?? says it in one call." },
     { label: "==", detail: "== instead of ===." },
     { label: "let, never reassigned", detail: "let for a value that never changes." },
-    { label: ": inferred types", detail: "Annotations TypeScript already infers." },
+    { label: ": inferred types", detail: "Annotations TypeScript already infers on a variable, like const n: number = 0. A function's declared return type documents it and never counts." },
     { label: "every(side effect)", detail: "Side effects inside every, map or filter callbacks." },
     { label: "needless copies", detail: "toSorted on a fresh array, split then map, spreads to read one entry." },
   ],
@@ -188,9 +195,15 @@ export const HABITS: Readonly<Record<"TypeScript" | "Java", readonly Rule[]>> = 
   ],
 };
 
-export const RUBRIC: readonly CriterionRubric[] = [CORRECTNESS, READABILITY, PERFORMANCE, IDIOMATIC];
+export const RUBRIC: readonly CriterionRubric[] = [CORRECTNESS, PERFORMANCE, READABILITY, IDIOMATIC];
 
-/** The performance note for a solution `ratio` times slower than the reference. */
+/** When a member's solution earns a crown on a criterion (see `crownsOver` in review.ts). */
+export const CROWN_RULES: readonly Rule[] = [
+  { label: "Higher score", detail: "Any criterion scored above the reference's on the same part, all four graded blind." },
+  { label: "No free 10★", detail: "The reference is graded like everyone: performance against the fastest solution, the rest by the blind reviewer." },
+];
+
+/** The performance note for a solution `ratio` times slower than the part's fastest. */
 export function performanceScore(ratio: number): number {
   return PERFORMANCE_STEPS.find(([max]) => ratio <= max)?.[1] ?? 1;
 }

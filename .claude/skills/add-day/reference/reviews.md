@@ -17,6 +17,12 @@ The first reviews rated the same member first and the same member last on every 
 
 The rules below exist so this can't happen again. Follow them **always**, on every day, every part and every member, including when only one solution changes.
 
+That is also why the grading is **blind**:
+
+- **The writer.** The agent that scores never knows who wrote which file, and the reference is one of the letters ([blind-review.md](blind-review.md)).
+- **No free 10s.** The reference earns its scores like everyone else.
+- **Your part.** You prepare the blind copy, check the review against the rubric, and send problems back. You never change a score yourself, because you know who wrote what.
+
 ## Format
 
 ```ts
@@ -48,12 +54,13 @@ export default defineReview({
 - **`language: "java"`** marks a solution judged as Java. "Idiomatic" then means idiomatic Java.
 - **`timeMs`** is the median on the **real input**: `scripts/bench.ts` for TypeScript, `scripts/JavaBench.java` (after a JIT warm-up) for Java. Always time the code its author wrote: Joel's `.java`, never its TypeScript port.
 - **`scaledInput`** names the bigger input every solution is also timed on, and **`scaledMs`** is each solution's median on it (the reference's too). The Review tab shows both times.
-- **The overall note** is the mean of the four scores, to one decimal. Ties on the note go to the better correctness, then performance, then readability, then idiomatic score.
+- **The overall note** is the weighted mean **(4 × correctness + 3 × performance + 2 × readability + 1 × idiomatic) / 10**, to one decimal (`WEIGHTS` in `review.ts`). Ties on the note go to the better correctness, then performance, then readability, then idiomatic score.
 - **The reference** is shown, but never ranked.
+- **Crowns:** a member whose score beats the reference's on a criterion gets a crown for it, computed by `crownsOver` and shown in the Review tab with every member's tally (`crownTally`).
 
 ## How to score, criterion by criterion
 
-Score each criterion on its own, by the rule in `rubric.ts`, never by feel and never to keep a ranking you expect.
+The blind reviewer scores each criterion on its own, by the rule in `rubric.ts`, never by feel and never to keep a ranking it expects. What follows is what it applies and what you check.
 
 ### Correctness
 
@@ -69,19 +76,24 @@ Place the code on the scale by what a teammate reading it meets: names, steps, c
 
 The note is **arithmetic**:
 
-1. ratio on the real input = `timeMs / reference.timeMs`;
-2. ratio on the scaled-up input = `scaledMs / reference.scaledMs`;
+1. ratio on the real input = `timeMs / fastest timeMs` of the part, every solution counted, the reference included;
+2. ratio on the scaled-up input = `scaledMs / fastest scaledMs`, the same way;
 3. note = `performanceNote(realRatio, scaledRatio)` from `rubric.ts`: the lower of the two steps, where up to 1.5× is a 10 and each doubling past it costs a point.
 
-`bun test` (`docs/src/domain/rubric.test.ts`) fails if any performance note doesn't match its times. Never round a time to move a solution into another step: write the median you measured.
+`performanceIn(part, solution)` in `review.ts` does exactly this. The reference is timed like everyone: if a teammate is faster, the reference loses the points.
+
+`bun test` (`docs/src/domain/rubric.test.ts`) fails if any performance note, the reference's included, doesn't match its times. Never round a time to move a solution into another step: write the median you measured.
 
 ### Idiomatic
 
 Start at 10 and take one point for each **different** habit from the language's list in `rubric.ts`. A habit repeated ten times costs one point. Something that is only slow is performance, not idiomatic. List each habit you charge in the cons, so the count can be checked.
 
+- **Inferred types** means annotations on variables only. A function's declared return type documents it and never counts.
+- **Java imports** are missing because the files are transcribed from screenshots. They never count.
+
 ## The fairness check (before saving)
 
-Go through this list for every part, every time:
+Go through this list for every part, every time, on the blind reviewer's `review.json`. When something fails, send it back to the same agent with the rule it missed, and let it rescore.
 
 - **Same habit, same cost:** if two solutions share a weakness (a copy of the grid, an unexplained formula, silent handling of bad input), they lose the same points for it, under the same criterion.
 - **Same algorithm, same correctness and readability yardstick:** two solutions with the same loops differ only by what is actually different in their code.
@@ -106,10 +118,9 @@ Go through this list for every part, every time:
 
 ## The reference solution
 
-It sets the bar, so it should earn 10s on its own merits:
+From day 6 on, it is written by a fresh agent from the statement alone ([blind-reference.md](blind-reference.md)), before anyone's code is transcribed, and it is never revised to beat a teammate's. Days 1–5 keep the references written before this rule.
 
 - **The header:** `// Reference solution` as the first line, then `export async function dayN_reference()` (or `dayN_2_reference`). It reads `'day-N/input.txt'` and `console.log`s the answer. Each part goes in its own self-contained file.
-- **Robust parsing:** it may tolerate blank lines or CRLF and throw on unexpected characters, but that earns it nothing: those inputs don't count for anyone.
-- **The best algorithm you can find:** it should be the fastest solution on the real input and at scale. If a teammate's solution is faster, improve the reference until it isn't, or score it honestly.
-- **Readable:** small named helpers with doc comments, and a block comment explaining the key insight. Plain idiomatic TypeScript: `const`, no `var`, no needless `!`.
-- **Its own review:** all 10s with `cons: []` only when it earns them. Otherwise score it like any other solution.
+- **What it aims for:** right on every allowed input, the best algorithm the agent can find, small named helpers and a block comment with the key insight.
+- **Its review:** graded blind like any other letter. It gets 10s only when the blind reviewer finds nothing against it, and its performance is timed against the part's fastest solution like everyone's.
+- **Crowns:** a teammate who beats it on a criterion gets one. The reference is fixed only when it is wrong on an input the statement allows.

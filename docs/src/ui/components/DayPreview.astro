@@ -5,6 +5,7 @@ import { dayUrl } from "../routes";
 import Avatar from "./Avatar.astro";
 import Place from "./Place.astro";
 import Star from "./Star.astro";
+import ReviewText from "./ReviewText.astro";
 
 interface Props {
   day: Day;
@@ -70,7 +71,7 @@ const variants = JSON.stringify(Object.fromEntries(winners.map((winner) => [winn
                     </span>
                   )}
                 </dt>
-                <dd>{problem}</dd>
+                <dd><ReviewText text={problem} /></dd>
               </div>
             ))}
           </dl>

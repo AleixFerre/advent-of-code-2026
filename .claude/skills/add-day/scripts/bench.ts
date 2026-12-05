@@ -3,7 +3,10 @@
  * `timeMs` is measured: the median of many runs on the real input, after a
  * few warm-up runs, with each solution's own file reading included.
  *
- *   bun .claude/skills/add-day/scripts/bench.ts <day> [--part 1|2] [--runs 20] [--warmup 3] [--input <file>]
+ *   bun .claude/skills/add-day/scripts/bench.ts <day> [--part 1|2] [--only <author>] [--runs 20] [--warmup 3] [--input <file>]
+ *
+ * `--only reference` runs only the files of that author (`dayN-P-reference.ts`):
+ * the blind reference writer times its own code without seeing anyone else's.
  *
  * Run it from the repo root. The solutions read `day-N/input.txt` relative to
  * the working directory, so the script runs them from a temporary directory
@@ -31,6 +34,7 @@ if (!Number.isInteger(day) || day < 1) {
   process.exit(1);
 }
 const onlyPart = flag("part");
+const onlyAuthor = flag("only")?.toLowerCase();
 const runs = Number(flag("runs") ?? 20);
 const warmup = Number(flag("warmup") ?? 3);
 
@@ -47,6 +51,7 @@ const files = readdirSync(dayDir)
   .map((name) => ({ name, match: pattern.exec(name) }))
   .filter((f): f is { name: string; match: RegExpExecArray } => f.match !== null)
   .filter((f) => !onlyPart || f.match[1] === onlyPart)
+  .filter((f) => !onlyAuthor || f.match[2]!.toLowerCase() === onlyAuthor)
   .sort((a, b) => a.match[1]!.localeCompare(b.match[1]!) || a.name.localeCompare(b.name));
 
 // The solutions open `day-N/input.txt`: give them a copy of the chosen input.

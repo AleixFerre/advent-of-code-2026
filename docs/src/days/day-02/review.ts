@@ -1,5 +1,6 @@
 import { defineReview } from "../../domain/review";
 
+// Graded blind: the reviewer saw every file under a letter, the reference's too.
 export default defineReview({
   1: {
     problem:
@@ -9,63 +10,63 @@ export default defineReview({
       Aleix: {
         approach:
           "Maps each letter to its index 0–5 and walks the program once; each step is ((next − current + 5) mod 6) + 1, which turns the same colour into 6 instead of 0.",
-        scores: { correctness: 10, readability: 9, performance: 10, idiomatic: 8 },
+        scores: { correctness: 10, performance: 9, readability: 9, idiomatic: 8 },
         timeMs: 0.21,
         scaledMs: 2,
         pros: [
-          "Right on the real input, the example and generated programs",
-          "The comment explains the shift-by-one trick behind the formula",
-          "One pass, constant work per letter: as fast as the reference, here and on 50,000 letters",
+          "Right on real (3914), sample (54) and every corner case run: 'v' = 5, 'o' = 1, 'rrrr' = 24, 'bgy' = 14.",
+          "One expression gives the 1–6 range, and the comment explains why: shift down by 1, take the modulo, shift back up so the same colour is 6, not 0.",
         ],
         cons: [
-          "Record<string, number> plus annotations on every let are noise TypeScript already infers",
-          "split('') then map builds two arrays of the program where one would do",
+          "Annotations TypeScript already infers: `let current: number = 0`, `let sum: number = 0`, `moves: number[]`, `(p: string)`.",
+          "`file.split('').map(...)` builds an array of one-letter strings only to map it; `Array.from(file, p => colors[p])` or a for-of over the string skips the copy.",
+          "Generic names: `file` holds the program, `amount` the number of colours.",
         ],
       },
       Arnau: {
         approach:
-          "Precomputes a \"cheatmap\" with the distance for all 36 colour pairs, prepends an r for the start, then adds up the distance of every pair of neighbouring letters.",
-        scores: { correctness: 10, readability: 6, performance: 9, idiomatic: 6 },
+          'Precomputes a "cheatmap" with the distance for all 36 colour pairs, prepends an r for the start, then adds up the distance of every pair of neighbouring letters.',
+        scores: { correctness: 10, performance: 8, readability: 6, idiomatic: 7 },
         timeMs: 0.27,
         scaledMs: 4.2,
         pros: [
-          "Right on the real input, the example and generated programs",
-          "The lookup table is a neat idea: no arithmetic in the loop",
-          "Prepending r removes the start special case",
+          "Right on real (3914), sample (54) and every corner case run: 'v' = 5, 'o' = 1, 'rrrr' = 24, 'bgy' = 14.",
+          "Prepending 'r' folds the red start into the same pair loop as every other move.",
         ],
         cons: [
-          "The table formula ((6 − (a − b) − 1) % 6) + 1 is hard to check by eye, and a, b and leterValue don't help",
-          "Builds a new string key on every step: 4.2 ms on 50,000 letters, 1.8× the reference's 2.4 ms",
-          "String (the wrapper object) instead of string, var, and a ! on every lookup",
-          "Copies the whole program twice ('r' + file, then split) where an index would do",
+          "`var res` and `var i` instead of let.",
+          "`const file: String` and `Map<String, number>` use the wrapper type instead of string.",
+          "Needless copies: `('r' + file).split('')` only to index letters a string can index itself, and `repeatingString.split('').map(...)`.",
+          "Hard to follow: `(a, b)` first names a letter and its index, then two pairs whose `[0]`/`[1]` are read; the distance formula and the 'r' prefix have no comment; `leterValue` is misspelt.",
         ],
       },
       Joel: {
         language: "java",
         approach:
           "Reads the file with Files.readString and trims it, then walks it char by char: indexOf in a List<Character> gives each colour's position and (next − current + 6) % 6 the distance, with 0 turned into a full turn of 6.",
-        scores: { correctness: 10, readability: 9, performance: 10, idiomatic: 8 },
+        scores: { correctness: 10, performance: 10, readability: 10, idiomatic: 8 },
         timeMs: 0.21,
         scaledMs: 0.9,
         pros: [
-          "Right on the real input, the example and generated programs",
-          "The full-turn case is an explicit if, easy to follow",
-          "As fast as the reference: 0.21 ms on the real input, 0.9 ms on 50,000 letters",
+          "Right on real (3914), sample (54) and every corner case run: 'v' = 5, 'o' = 1, 'rrrr' = 24, 'bgy' = 14, 'vrrbbo' = 25.",
+          "Names say what each value holds: currentPosIdx, distanceMoved, totalDistanceRobot.",
+          "The same-colour rule reads exactly like the statement: `if (distanceMoved == 0) { distanceMoved = sizePattern; }`.",
         ],
         cons: [
-          "List<Character> + indexOf boxes every char; \"roygbv\".indexOf(c) does the same without boxing",
-          "catch (Exception e) on top of IOException turns any bug into a printed message",
+          'List<Character> with waypointPatternColors.indexOf(nextChar) boxes a char on every letter of the hot loop; "roygbv".indexOf(nextChar) does it on primitives.',
+          "`catch (Exception e)` on top of `catch (IOException e)`: nothing else in the block can throw a checked exception.",
         ],
       },
       Reference: {
         approach:
           "parseProgram turns the program into colour indices (skipping whitespace, rejecting anything else) and stepsBetween gives ((to − from + 5) mod 6) + 1; one loop adds the steps up.",
-        scores: { correctness: 10, readability: 10, performance: 10, idiomatic: 10 },
+        scores: { correctness: 10, performance: 9, readability: 10, idiomatic: 10 },
         timeMs: 0.22,
         scaledMs: 2.4,
         pros: [
-          "stepsBetween's doc comment says why it's 1 to 6, not 0 to 5",
-          "One pass, and parseProgram builds the program in a single array",
+          "Right on real (3914), sample (54) and every corner case run: 'v' = 5, 'o' = 1, 'rrrr' = 24, 'bgy' = 14, 'gb' = 4.",
+          "The rule lives in one named helper, stepsBetween, whose comment states the 1-to-5-or-full-lap range.",
+          "The colour order and lap length are named constants (COLOURS, LAP) instead of literals in the formula.",
         ],
         cons: [],
       },
@@ -79,65 +80,69 @@ export default defineReview({
       Aleix: {
         approach:
           "Counts each colour, then visits colours instead of letters: starting at red, use up the current colour (6 steps each) and jump to the farthest colour left; adds the counts × 6 and corrects each jump between colours.",
-        scores: { correctness: 7, readability: 7, performance: 9, idiomatic: 7 },
+        scores: { correctness: 7, performance: 9, readability: 7, idiomatic: 7 },
         timeMs: 0.25,
         scaledMs: 3.5,
         pros: [
-          "Real insight: once on a colour, every move is a full turn, so only the jumps between colours matter",
-          "Linear time: 3.5 ms on 50,000 letters",
+          "Right on real (6451), sample (91) and red-containing corner cases: 'rrrr' = 24, 'rv' = 11, 'vrrbbo' = 31.",
+          "Works on the colour counts, never moving letters around: 3.5 ms on a 50,000-letter program.",
+          "findNextOptimum names the greedy choice and checks distances from furthest to nearest.",
         ],
         cons: [
-          "Assumes the program has a red: without one it logs \"this cannot happen\" and answers 0 (oygbvvbo gives 0, not 43)",
-          "The sum correction ((next − index + 6) % 6) − 6 isn't explained",
-          "1.6× the reference's time on 50,000 letters (3.5 ms against 2.3 ms)",
-          "Same split-then-map double array, inferred annotations and four-line if (!current) … else … count as before",
+          "Any program without red prints the error and 0: 'v' gives 0 (expected 5), 'bgy' 0 (14), 'oooyyyb' 0 (37). The walk must start from red even when red has no letters; starting with the first present colour and adding its distance from red fixes it.",
+          "`const current = frequencies.get(num); if (!current) set(num, 1) else set(num, current + 1)` where `frequencies.set(num, (frequencies.get(num) ?? 0) + 1)` says it in one line.",
+          "Annotations TypeScript already infers: `let sum: number = 0`, `moves: number[]`, `(p: string)`.",
+          "`file.split('').map(...)` copies the letters into an array only to map them; `Array.from(file, p => colors[p])` skips the copy.",
+          'The "this cannot happen" message is wrong: it fires on every red-less program; the jump term `((next[0] - index + totalColors) % totalColors) - totalColors` has no comment, and `indexAmount` doesn\'t say it holds the visit order.',
         ],
       },
       Arnau: {
         approach:
           "No simulation at all: counts the colours and returns a closed formula, (letters − 1) × 6 + 1 + a correction that depends on the lowest colour present after red.",
-        scores: { correctness: 10, readability: 6, performance: 10, idiomatic: 7 },
+        scores: { correctness: 10, performance: 10, readability: 5, idiomatic: 6 },
         timeMs: 0.19,
         scaledMs: 1.3,
         pros: [
-          "The cleverest one: the whole greedy walk boils down to one formula, the same one the reference uses",
-          "Right on every program tested, including ones without red (oygbvvbo gives 43)",
-          "Fastest everywhere: 0.19 ms on the real input, 1.3 ms on 50,000 letters",
+          "Right on real (6451), sample (91) and every corner case run: 'v' = 5, 'rrrr' = 24, 'bgy' = 14, 'gb' = 9, 'oooyyyb' = 37.",
+          "Sees the answer only depends on the program length and the first colour present after red: 1.3 ms on a 50,000-letter program.",
         ],
         cons: [
-          "A formula this surprising needs a comment saying why it works; there is none",
-          "edgecase and arrCount say little about what they hold",
-          "var, == and a ! on every count",
+          "`var edgecase` instead of let.",
+          "`arrCount[i][1] == 0` instead of ===.",
+          "`leterCount.get(a)! + 1` needs the ! only because of the bare get; `(leterCount.get(a) ?? 0) + 1` needs neither it nor the prefill.",
+          'Needless copies: `(file).split("")` only for its length and a forEach that a for-of over the string does, and `repeatingString.split("").map(...)`.',
+          "`(input.length - 1) * 6 + 1 + edgecase` has no comment on why it holds, and `edgecase` is the central term (colours skipped after red), not an edge case.",
         ],
       },
       Joel: {
         language: "java",
         approach:
           "Simulates the rule: for each move, tries the colours from farthest to nearest (charAtMaxDistanceAtRanking), finds one in the remaining program with indexOf, deletes it with a StringBuilder and copies that back into the String.",
-        scores: { correctness: 10, readability: 7, performance: 5, idiomatic: 6 },
+        scores: { correctness: 10, performance: 4, readability: 7, idiomatic: 6 },
         timeMs: 0.42,
         scaledMs: 102,
         pros: [
-          "Follows the statement step by step, so it is easy to trust",
-          "Right on every program tested, including ones without red",
+          "Right on real (6451), sample (91) and every corner case run, red-less ones included: 'v' = 5, 'bgy' = 14, 'gb' = 9, 'oooyyyb' = 37, 'ovoybg' = 31.",
+          "Follows the statement's greedy rule literally (own colour first, then each colour further behind), so any program shape is handled.",
         ],
         cons: [
-          "Quadratic: every move searches the string and copies it back from the StringBuilder; 102 ms on 50,000 letters, 45× the reference's 2.3 ms",
-          "charAtMaxDistanceAtRanking is a cryptic name for an unexplained formula",
-          "Keeps the same text in a String and a StringBuilder and syncs them by hand",
-          "List<Character> boxing, public non-final static fields as constants, catch (Exception e) and a String rebuilt from the StringBuilder on every move",
+          "`instructions = sb.toString()` rebuilds the whole String from the StringBuilder on every move, then indexOf scans it again: quadratic, 102 ms on a 50,000-letter program. Counting each colour once is enough.",
+          "`public static List<Character> waypointPatternColors` and `public static int sizePattern` are public, non-final statics used as constants.",
+          'List<Character> indexOf/get box a char on every move of the hot loop; "roygbv".indexOf/charAt work on primitives.',
+          "`catch (Exception e)` on top of `catch (IOException e)`: nothing else in the block can throw a checked exception.",
+          "charAtMaxDistanceAtRanking takes the index, turns it into a char and back into an index; its parameter is named nextBestPos though it holds the ranking, and `(currentPosIdx - nextBestPos + sizePattern + 1) % sizePattern` has no comment.",
         ],
       },
       Reference: {
         approach:
           "No simulation: a comment shows the greedy robot uses up each colour and walks the colours backwards from red, so the answer is n × 6 − (6 − lowest), lowest being the smallest colour after red in the program.",
-        scores: { correctness: 10, readability: 10, performance: 10, idiomatic: 10 },
+        scores: { correctness: 10, performance: 9, readability: 10, idiomatic: 10 },
         timeMs: 0.23,
         scaledMs: 2.3,
         pros: [
-          "Arnau's closed formula, with the reasoning written next to it",
-          "Right without red and with only red",
-          "Finds lowest in one pass over the program, with nothing else to build",
+          "Right on real (6451), sample (91) and every corner case run: 'v' = 5, 'rrrr' = 24, 'bgy' = 14, 'gb' = 9, 'oooyyyb' = 37, 'ovoybg' = 31.",
+          "The block comment proves the shortcut: the robot uses up its colour, walks the present colours backwards from red and never returns, so only the lowest non-red colour sets the shortfall.",
+          "The closed form `program.length * LAP - (LAP - lowest)` is one line once the comment is read; 2.3 ms on a 50,000-letter program.",
         ],
         cons: [],
       },

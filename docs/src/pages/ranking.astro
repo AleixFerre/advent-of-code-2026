@@ -2,9 +2,11 @@
 import { catalog } from "../container";
 import { YEAR } from "../domain/calendar";
 import { authorSlug } from "../domain/day-view";
-import { CRITERIA, CRITERION_LABEL, formatTime, reviewedParts, standings } from "../domain/review";
+import { CRITERIA, CRITERION_LABEL, crownsOver, crownTally, formatTime, reviewedParts, standings } from "../domain/review";
 import { referenceCriteria } from "../domain/ranking-charts";
 import Avatar from "../ui/components/Avatar.astro";
+import Crown from "../ui/components/Crown.astro";
+import CrownRace from "../ui/components/charts/CrownRace.astro";
 import PlaceRace from "../ui/components/charts/PlaceRace.astro";
 import SpeedChart from "../ui/components/charts/SpeedChart.astro";
 import StrengthsChart from "../ui/components/charts/StrengthsChart.astro";
@@ -16,6 +18,8 @@ const parts = reviewedParts(catalog.days);
 const table = standings(parts);
 const authors = table.map((row) => row.author);
 const dayTitle = new Map(catalog.days.map((day) => [day.number, day.puzzleTitle]));
+const crownTotals = new Map(crownTally(parts).map((row) => [row.author.name, row]));
+const crownList = (criteria: readonly (typeof CRITERIA)[number][]) => criteria.map((c) => CRITERION_LABEL[c].toLowerCase()).join(", ");
 const pct = (score: number) => `${Math.max(0, Math.min(10, score)) * 10}%`;
 ---
 
@@ -29,7 +33,7 @@ const pct = (score: number) => `${Math.max(0, Math.min(10, score)) * 10}%`;
     <header class="intro">
       <h1>General ranking</h1>
       <p>
-        {`Each solution gets a score out of 10 for correctness, readability, performance and idiomatic code. The ranking averages them over ${parts.length} reviewed parts. `}
+        {`Each solution gets a score out of 10 for correctness, performance, readability and idiomatic code, weighted 4, 3, 2 and 1 into its note. The ranking averages that note over ${parts.length} reviewed parts. `}
         <a href={rubricUrl()}>How it's scored</a>
       </p>
     </header>
@@ -85,6 +89,14 @@ const pct = (score: number) => `${Math.max(0, Math.min(10, score)) * 10}%`;
             <p class="sub">Everyone's place in each reviewed part.</p>
             <PlaceRace parts={parts} authors={authors} />
           </section>
+          <section class="chart-card" aria-labelledby="crowns">
+            <h2 id="crowns">Crown race</h2>
+            <p class="sub">
+              Crowns won over the reference, added up part after part: one for each criterion scored above it.{" "}
+              <a href={`${rubricUrl()}#crowns`}>How crowns work</a>
+            </p>
+            <CrownRace parts={parts} authors={authors} />
+          </section>
           <section class="chart-card" aria-labelledby="strengths">
             <h2 id="strengths">Strengths</h2>
             <p class="sub">Mean score on each criterion, out of 10.</p>
@@ -119,7 +131,7 @@ const pct = (score: number) => `${Math.max(0, Math.min(10, score)) * 10}%`;
                 </tr>
               </thead>
               <tbody>
-                {parts.map(({ day, part, ranking }) => (
+                {parts.map(({ day, part, ranking, reference }) => (
                   <tr>
                     <th scope="row">
                       <a href={dayUrl(day, { part, tab: "review" })}>
@@ -130,6 +142,7 @@ const pct = (score: number) => `${Math.max(0, Math.min(10, score)) * 10}%`;
                     {authors.map((author) => {
                       const entry = ranking.find((r) => r.author.name === author.name);
                       if (!entry) return <td class="none">–</td>;
+                      const crowned = crownsOver(entry.review, reference?.review);
                       return (
                         <td class:list={["link", { win: entry.rank === 1 }]}>
                           <a
@@ -137,6 +150,7 @@ const pct = (score: number) => `${Math.max(0, Math.min(10, score)) * 10}%`;
                             title={[
                               `${author.name}'s review of day ${day}, part ${part}`,
                               entry.review.timeMs !== undefined && `${formatTime(entry.review.timeMs)} on the real input`,
+                              crowned.length > 0 && `beats the reference on ${crownList(crowned)}`,
                             ]
                               .filter(Boolean)
                               .join(" · ")}
@@ -145,6 +159,12 @@ const pct = (score: number) => `${Math.max(0, Math.min(10, score)) * 10}%`;
                             <span class="rank">
                               <Place rank={entry.rank} size={20} />
                             </span>
+                            {crowned.length > 0 && (
+                              <span class="crowns" aria-label={`${crowned.length} ${crowned.length === 1 ? "crown" : "crowns"}: ${crownList(crowned)}`}>
+                                <Crown size={16} label="" />
+                                {crowned.length > 1 && <span>×{crowned.length}</span>}
+                              </span>
+                            )}
                           </a>
                         </td>
                       );
@@ -163,6 +183,23 @@ const pct = (score: number) => `${Math.max(0, Math.min(10, score)) * 10}%`;
                       </span>
                     </td>
                   ))}
+                </tr>
+                <tr class="crown-row">
+                  <th scope="row">
+                    <span class="crown-head">
+                      <Crown size={16} label="" /> Crowns
+                    </span>
+                  </th>
+                  {authors.map((author) => {
+                    const row = crownTotals.get(author.name);
+                    const total = row?.total ?? 0;
+                    const detail = row ? CRITERIA.filter((c) => row.crowns[c] > 0).map((c) => `${row.crowns[c]} ${CRITERION_LABEL[c].toLowerCase()}`) : [];
+                    return (
+                      <td class:list={{ empty: total === 0 }} title={detail.length ? detail.join(", ") : "No crowns yet"}>
+                        <span class="score">{total}</span>
+                      </td>
+                    );
+                  })}
                 </tr>
               </tfoot>
             </table>
@@ -415,6 +452,32 @@ const pct = (score: number) => `${Math.max(0, Math.min(10, score)) * 10}%`;
   /* A score opens its review: the whole cell is the link. The row is as tall
      as its two-line part name, so the link's box alone would leave a band
      above and below: an overlay stretches it over the cell. */
+  .matrix .crowns {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    margin-left: 4px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #b8860b;
+    vertical-align: middle;
+  }
+
+  .crown-head {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .crown-row .score {
+    color: #b8860b;
+  }
+
+  .crown-row .empty .score {
+    color: var(--faint);
+    font-weight: 400;
+  }
+
   .matrix td.link {
     position: relative;
     transition: background-color 0.12s;

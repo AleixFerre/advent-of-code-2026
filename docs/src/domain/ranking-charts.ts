@@ -4,7 +4,7 @@
  * Pure: no framework, DOM or storage access.
  */
 import type { Author } from "./author";
-import { CRITERIA, type Criterion, type ReviewedPart } from "./review";
+import { CRITERIA, crownsOver, type Criterion, type ReviewedPart } from "./review";
 
 /** One member at one part of the place race. */
 export interface RaceStop {
@@ -63,4 +63,36 @@ export function referenceCriteria(parts: readonly ReviewedPart[]): Record<Criter
   if (scores.length === 0) return undefined;
   const mean = (c: Criterion) => Math.round((scores.reduce((sum, s) => sum + s[c], 0) / scores.length) * 10) / 10;
   return Object.fromEntries(CRITERIA.map((c) => [c, mean(c)])) as Record<Criterion, number>;
+}
+
+/** A member's crowns at one part: the ones won there, and the total so far. */
+export interface CrownStop {
+  won: Criterion[];
+  total: number;
+  /** Where to draw the dot among members with the same total, as in `RaceStop.spread`. */
+  spread: number;
+}
+
+/** A member's crowns piling up, part after part: a stop for every part, reviewed or not. */
+export interface CrownSeries {
+  author: Author;
+  stops: CrownStop[];
+}
+
+/** Each author's crowns over the reference, accumulated part after part. Equal totals are spread in `authors` order. */
+export function crownRace(parts: readonly ReviewedPart[], authors: readonly Author[]): CrownSeries[] {
+  const totals = authors.map(() => 0);
+  const series: CrownSeries[] = authors.map((author) => ({ author, stops: [] }));
+  for (const { ranking, reference } of parts) {
+    const won = authors.map((author) => {
+      const entry = ranking.find((r) => r.author.name === author.name);
+      return entry ? crownsOver(entry.review, reference?.review) : [];
+    });
+    won.forEach((criteria, a) => (totals[a]! += criteria.length));
+    authors.forEach((_, a) => {
+      const same = authors.flatMap((__, b) => (totals[b] === totals[a] ? [b] : []));
+      series[a]!.stops.push({ won: won[a]!, total: totals[a]!, spread: same.indexOf(a) - (same.length - 1) / 2 });
+    });
+  }
+  return series;
 }

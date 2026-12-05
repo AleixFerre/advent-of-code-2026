@@ -1,0 +1,27 @@
+---
+/** Review text, with its `backtick` spans shown as inline code. */
+import { inlineCode } from "../../domain/inline-code";
+
+interface Props {
+  text: string;
+}
+
+const { text } = Astro.props;
+---
+
+{inlineCode(text).map((segment) => (segment.code ? <code class="review-code">{segment.text}</code> : segment.text))}
+
+<style>
+  .review-code {
+    padding: 0.05em 0.35em;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--surface-alt);
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 0.88em;
+    overflow-wrap: anywhere;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+  }
+</style>

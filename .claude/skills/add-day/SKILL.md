@@ -5,9 +5,20 @@ description: Add or redo an Advent of Code day in this repo end to end — get t
 
 # Add a day
 
-This app exists to **compare the team's proposals** for each puzzle. Each solution is shown with its own code, replayed as an animation that does exactly what *that* code does, reviewed on four criteria against the others and against a reference, and ranked. The rankings are computed from the reviews. Everything below serves one bar: on the same input, a viewer can see how each proposal differs from the others: its loops, order, checks, data structures, names, bugs and speed.
+This app exists to **compare the team's proposals** for each puzzle. Each solution is shown with its own code, replayed as an animation that does exactly what *that* code does, reviewed on four criteria against the others and against a reference, and ranked.
 
-Work through the steps in order. Read [reference/visualizations.md](reference/visualizations.md) before step 9 and [reference/reviews.md](reference/reviews.md) before step 6.
+Two things are **blind**, always:
+
+- **The reference** is written by a fresh agent from the statement alone, before it can see anyone's code.
+- **The review** is done by another fresh agent that sees every file under a letter, the reference's included.
+
+The note weighs the criteria **4 × correctness + 3 × performance + 2 × readability + 1 × idiomatic** (`WEIGHTS` in `review.ts`). A member who beats the reference on a criterion gets a **crown** for it. The rankings are computed from the reviews. Everything below serves one bar: on the same input, a viewer can see how each proposal differs from the others: its loops, order, checks, data structures, names, bugs and speed.
+
+Work through the steps in order. Read:
+
+- [reference/reviews.md](reference/reviews.md) before step 5;
+- [reference/blind-reference.md](reference/blind-reference.md) and [reference/blind-review.md](reference/blind-review.md), the two agents' briefs;
+- [reference/visualizations.md](reference/visualizations.md) before step 9.
 
 **Scoring always follows the rubric in `docs/src/domain/rubric.ts`** (shown to the team at `/rubric/`): the same rules for every member and every language, only inputs the puzzle can give, Java judged and timed as Java, performance computed from measured times, and the fairness check in [reference/reviews.md](reference/reviews.md#the-fairness-check-before-saving) before any review is saved. This holds every time a review is written or touched, however small the change.
 
@@ -25,6 +36,7 @@ Ask the user for anything below that you don't have. Don't guess any of it.
 
 - **The puzzle statement**, both parts if both are out: the title, the rules and the example with its answers.
 - **The real input** at `day-N/input.txt`.
+- **Save the statement** to the scratchpad as `statement.md`: both blind agents read it from there. Then **start step 5 right away**, before you transcribe anything.
 - **Every teammate's code for every part.** Aleix's is usually already in the repo. Arnau's and Joel's normally come as **screenshots**: ask for one image per part, or more when the code is long. If an image is cropped, blurry or cut mid-line, ask again for that region rather than filling it in yourself.
 
 ## 2. Transcribe the screenshots
@@ -99,9 +111,17 @@ The tool runs every TypeScript solution of the day on the real input and prints 
 - **Check against the statement:** confirm the answers on the puzzle's example too (`--input <file>`).
 - **If an answer differs:** that is a correctness finding about that solution. Record it for the review, and never change the teammate's code.
 
-## 5. Write the reference solution
+## 5. The blind reference
 
-Write `dayN-P-reference.ts`, one file per part, each standing on its own. It is the yardstick, so it must be the best solution here. Meet [the reference bar](reference/reviews.md#the-reference-solution), and make sure it is **the fastest** (step 6) and right on every edge case (step 7).
+Spawn a **fresh** agent (`general-purpose`, never a fork: a fork inherits what you've seen) with [reference/blind-reference.md](reference/blind-reference.md), the day number and the scratchpad's `statement.md`.
+
+- **When:** as soon as the statement and the input are in, in parallel with step 2.
+- **What its prompt never holds:** a teammate's code, approach, answer or time, nor a hint like "make it faster than X".
+- **What it writes:** `dayN-P-reference.ts`. It reports its answers, its corner cases and the scaled-up input it timed on: reuse that input in step 6.
+
+**The reference is never revised after the team's code is in.** If a teammate's solution turns out faster or cleaner, that's a crown for them, not a fix for the reference. Fix the reference only if it is wrong on an input the statement allows: send the failing case back to the same agent and note it in your report.
+
+(Days 1–5 kept the references written before this rule; only later days use the blind writer.)
 
 ## 6. Benchmark
 
@@ -126,23 +146,43 @@ Write each median down. It becomes the review's `timeMs` (0.44, 1.7, 9.6, 70, 47
 
 Then build a **scaled-up input** in the scratchpad (10× the real one or more, shaped like it: e.g. a 400×400 grid, 50,000 letters, a 10× barcode with a 10× pattern) and time **every** solution on it the same way, the reference and Joel's Java included. Those medians are the review's `scaledMs`, and the part's `scaledInput` names the input. Skip `bench.ts` for Joel's TypeScript port here: it isn't scored and can be far slower than his Java.
 
-## 7. Run the edge cases
+## 7. Prepare the blind review
 
-Run every solution, with `bench.ts --input` or JavaBench, on:
+1. **The skeleton.** Write `docs/src/days/day-XX/review.ts` with what isn't graded: each part's `problem` and `scaledInput`, and each solution's `language`, `timeMs` and `scaledMs`. Use empty `pros`/`cons` and placeholder scores.
+2. **The blind copy.** Build it from the repo root:
 
-- **The puzzle's example:** as given.
-- **Generated inputs:** several seeds from the day's generator (step 9), checked against the reference.
-- **The puzzle's corner cases the statement allows:** a value or colour that's missing, ties, the edges of a grid.
+   ```sh
+   bun .claude/skills/add-day/scripts/blind.ts N --out <scratchpad>/blind-dayN --statement <scratchpad>/statement.md
+   ```
 
-Don't test what the rubric says doesn't count: trailing newlines, CRLF, blank lines, characters outside the puzzle's alphabet, empty inputs. Those results never reach a review.
+   - **What it writes:** every solution under a shuffled letter (credits lines, function names and team names stripped), the inputs (real, samples, five generated seeds), every answer on every input and the measured times into `<out>/blind/`.
+   - **The key:** the letter → author map goes to `<out>/key.json`, outside the blind folder.
+3. **The leak check.** Grep the blind folder for the team's names, logins, "credits" and "reference". Fix `blind.ts` if anything turns up.
 
-Note exactly what each solution does: right, or wrong (with what answer). These results become the review's correctness note, pros and cons.
+## 8. The blind review
 
-## 8. Review and score
+1. **Spawn it.** Start another **fresh** `general-purpose` agent with [reference/blind-review.md](reference/blind-review.md), the blind folder, and the day's **statement notes**:
+   - the rules;
+   - the corner cases the statement allows;
+   - the answers the site accepted on the real input and the examples' answers.
 
-Write `docs/src/days/day-XX/review.ts`. Follow [reference/reviews.md](reference/reviews.md) and the rubric in `docs/src/domain/rubric.ts`: score each criterion by its rule, compute performance with `performanceNote`, run the fairness check, then `cd docs && bun test` (the rubric test fails on any performance note that doesn't match its times).
+   Never name an author, and never say which letter is the reference.
+2. **What it grades:** all four criteria for every letter, the reference included, with pros and cons. Performance comes from the README's ratios to the fastest letter. It writes `<out>/review.json`.
+3. **Check its work, but don't regrade it.** Read the review against the rubric and [the fairness check](reference/reviews.md#the-fairness-check-before-saving):
+   - Look for the same habit charged differently, a deduction without a con, or a rule misread.
+   - Send each problem back to **the same agent** (SendMessage) with the rule it missed, and let it rescore. Never change its scores yourself: you know who wrote what.
+   - If a rule itself was unclear, clarify it in `rubric.ts` and in the brief, and tell the user.
+4. **Apply it.** From the repo root:
 
-Never score a new day to match the old days' notes: the rubric is the bar, not the previous scores. If you find a rule that has to change, change `rubric.ts`, tell the user, and rescore every day.
+   ```sh
+   bun .claude/skills/add-day/scripts/apply-blind.ts N --from <scratchpad>/blind-dayN
+   ```
+
+   It maps the letters back to names and takes the blind scores, pros and cons. It recomputes performance from the times against the part's fastest solution (`performanceIn`), the reference included, and stops if the reviewer's note differs. It keeps `problem`, `scaledInput`, times and an existing `approach`.
+5. **The approach.** Write or adjust each `approach` so it describes the algorithm the visualization replays (step 9). It's descriptive, never graded.
+6. **Test.** Run `cd docs && bun test`.
+
+**Never score a new day to match the old days' notes:** the rubric is the bar, not the previous scores. If a rule has to change, change `rubric.ts`, tell the user, and re-run the blind review of every day.
 
 ## 9. Visualization
 
@@ -156,6 +196,9 @@ Nothing on the rankings is written by hand. All of it is computed from the `revi
 - **The place race**, **the strengths chart** and the **speed chart** (`timeMs`, with the reference shown as a tick).
 - **The every-part matrix.**
 - **The trophies on the code authors** and **the day preview on the home page**, which plays each part winner's solution.
+- **The crowns** in each day's Review tab:
+  - a crown on each criterion where a member's score beats the reference's (`crownsOver`). The reference gets no free 10s: it is graded blind, and its performance is timed against the part's fastest solution like everyone's;
+  - the table of every member's crowns, by criterion, over every reviewed day (`crownTally`).
 
 So "updating the rankings" means:
 
@@ -180,6 +223,8 @@ If you ever find a number written by hand on those pages, derive it from the rev
 
 | script | what it does |
 |---|---|
-| `scripts/bench.ts` | Runs and times every TypeScript solution of a day on the real input or `--input`. Reports the answer, median/min/max, the ratio to the reference and differing answers. |
+| `scripts/bench.ts` | Runs and times every TypeScript solution of a day on the real input or `--input`, or only one author's with `--only <author>`. Reports the answer, median/min/max, the ratio to the reference and differing answers. |
+| `scripts/blind.ts` | Copies a day's solutions under shuffled letters with every trace of the author removed, plus inputs, answers and times, for the blind reviewer. The key goes outside the blind folder. |
+| `scripts/apply-blind.ts` | Writes the blind reviewer's `review.json` into `review.ts`: letters mapped back to names, performance computed from the times. |
 | `scripts/JavaBench.java` | Harness for timing a Java solution after a JIT warm-up. Copy it to the scratchpad, paste the code in, and launch it with the JDK's single-file launcher. |
 | `scripts/shot.mjs` | Screenshots a page of the running dev server after given waits (`--dark`, `--width`, `--height`, `--pick <option value>` to choose a stage option first) and reports page errors. |

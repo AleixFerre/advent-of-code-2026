@@ -1,8 +1,9 @@
 ---
 import { YEAR } from "../domain/calendar";
-import { CRITERIA, CRITERION_LABEL, overallScore, TIE_BREAKERS, type Criterion } from "../domain/review";
+import { CRITERIA, CRITERION_LABEL, overallScore, TIE_BREAKERS, WEIGHTS, type Criterion } from "../domain/review";
 import {
   CORRECTNESS,
+  CROWN_RULES,
   HABITS,
   IDIOMATIC,
   PERFORMANCE,
@@ -10,6 +11,7 @@ import {
   READABILITY,
   performanceScore,
 } from "../domain/rubric";
+import Crown from "../ui/components/Crown.astro";
 import Chip from "../ui/components/rubric/Chip.astro";
 import Ladder from "../ui/components/rubric/Ladder.astro";
 import RuleRows from "../ui/components/rubric/RuleRows.astro";
@@ -42,11 +44,14 @@ const pct = (level: number) => `${level * 10}%`;
   <div class="rubric">
     <header class="intro">
       <h1>How solutions are scored</h1>
-      <p>Four notes out of 10. Their mean is the solution's note, and the <a href={rankingUrl()}>ranking</a> averages it over every part.</p>
+      <p>
+        Four notes out of 10, weighted {CRITERIA.map((c) => `${WEIGHTS[c]}× ${CRITERION_LABEL[c].toLowerCase()}`).join(", ")}. Their weighted mean is
+        the solution's note, and the <a href={rankingUrl()}>ranking</a> averages it over every part.
+      </p>
     </header>
 
     <!-- How a note is made -->
-    <figure class="card formula" aria-label={`Example: ${CRITERIA.map((c) => `${CRITERION_LABEL[c]} ${example[c]}`).join(", ")} make a note of ${exampleNote}`}>
+    <figure class="card formula" aria-label={`Example: ${CRITERIA.map((c) => `${CRITERION_LABEL[c]} ${example[c]}`).join(", ")} weighted ${CRITERIA.map((c) => WEIGHTS[c]).join(", ")} make a note of ${exampleNote}`}>
       <ol class="notes">
         {
           CRITERIA.map((c) => (
@@ -54,7 +59,7 @@ const pct = (level: number) => `${level * 10}%`;
               <a href={`#${c}`} class="note-icon">
                 <RubricIcon name={c} size={22} />
               </a>
-              <span class="note-name">{CRITERION_LABEL[c]}</span>
+              <span class="note-name">{CRITERION_LABEL[c]} <span class="weight">×{WEIGHTS[c]}</span></span>
               <span class="note-value">{example[c]}</span>
               <span class="meter" aria-hidden="true"><span style={`width: ${pct(example[c])}`} /></span>
             </li>
@@ -64,7 +69,7 @@ const pct = (level: number) => `${level * 10}%`;
       <span class="equals" aria-hidden="true">=</span>
       <div class="result">
         <span class="result-value">{exampleNote.toFixed(1)}</span>
-        <span class="result-label">the mean</span>
+        <span class="result-label">the weighted mean</span>
       </div>
       <figcaption class="ties">
         <span class="ties-label">Same note?</span>
@@ -78,6 +83,21 @@ const pct = (level: number) => `${level * 10}%`;
         }
       </figcaption>
     </figure>
+
+    <!-- Crowns -->
+    <section class="card crowns" aria-labelledby="crowns">
+      <h2 id="crowns" class="crowns-title"><Crown size={22} label="" /> Crowns</h2>
+      <p>The reference is reviewed blind with everyone else. Beat it on a criterion and you get a crown for it, shown in each day's Review tab.</p>
+      <ul class="crown-rules">
+        {
+          CROWN_RULES.map((rule) => (
+            <li>
+              <strong>{rule.label}</strong> {rule.detail}
+            </li>
+          ))
+        }
+      </ul>
+    </section>
 
     <!-- Ground rules -->
     <section aria-labelledby="rules">
@@ -123,6 +143,52 @@ const pct = (level: number) => `${level * 10}%`;
       </div>
     </section>
 
+    <!-- Performance -->
+    <section class="card criterion" id="performance" aria-labelledby="h-performance">
+      <header class="criterion-head">
+        <span class="badge big"><RubricIcon name="performance" size={24} /></span>
+        <div>
+          <h2 id="h-performance">{CRITERION_LABEL.performance}</h2>
+          <p>{PERFORMANCE.question}</p>
+        </div>
+      </header>
+
+      <figure class="stairs" aria-label="Note by time against the fastest solution">
+        <ol class="stair-chart">
+          {
+            PERFORMANCE.scale.map((s) => (
+              <li title={`${s.label} the fastest solution's time → ${s.score}`}>
+                <span class="stair-note">{s.score}</span>
+                <span class="stair-bar" style={`height: ${pct(s.level)}`} />
+                <span class="stair-ratio">{s.label}</span>
+              </li>
+            ))
+          }
+        </ol>
+        <figcaption>Times slower than the part's fastest solution, the reference included. <strong>Each doubling costs a point.</strong></figcaption>
+      </figure>
+
+      <figure class="lower" aria-label={`Example: ${realRatio}× on the real input gives ${realNote}, ${scaledRatio}× on a 10× input gives ${scaledNote}: the note is ${Math.min(realNote, scaledNote)}`}>
+        <div class="measure">
+          <span class="measure-what">Real input</span>
+          <span class="measure-ratio">{realRatio}×</span>
+          <span class="measure-note">{realNote}</span>
+        </div>
+        <div class="measure worse">
+          <span class="measure-what">10× input</span>
+          <span class="measure-ratio">{scaledRatio}×</span>
+          <span class="measure-note">{scaledNote}</span>
+        </div>
+        <span class="arrow" aria-hidden="true">→</span>
+        <div class="result small">
+          <span class="result-value">{Math.min(realNote, scaledNote)}</span>
+          <span class="result-label">the lower one</span>
+        </div>
+        <figcaption>Fast now but slow at scale still loses points.</figcaption>
+      </figure>
+      <RuleRows counts={PERFORMANCE.counts} ignored={PERFORMANCE.doesNotCount} />
+    </section>
+
     <!-- Readability -->
     <section class="card criterion" id="readability" aria-labelledby="h-readability">
       <header class="criterion-head">
@@ -151,52 +217,6 @@ for (const id of ids)
         <Ladder steps={READABILITY.scale} />
       </div>
       <RuleRows counts={READABILITY.counts} ignored={READABILITY.doesNotCount} />
-    </section>
-
-    <!-- Performance -->
-    <section class="card criterion" id="performance" aria-labelledby="h-performance">
-      <header class="criterion-head">
-        <span class="badge big"><RubricIcon name="performance" size={24} /></span>
-        <div>
-          <h2 id="h-performance">{CRITERION_LABEL.performance}</h2>
-          <p>{PERFORMANCE.question}</p>
-        </div>
-      </header>
-
-      <figure class="stairs" aria-label="Note by time against the reference">
-        <ol class="stair-chart">
-          {
-            PERFORMANCE.scale.map((s) => (
-              <li title={`${s.label} the reference's time → ${s.score}`}>
-                <span class="stair-note">{s.score}</span>
-                <span class="stair-bar" style={`height: ${pct(s.level)}`} />
-                <span class="stair-ratio">{s.label}</span>
-              </li>
-            ))
-          }
-        </ol>
-        <figcaption>Times slower than the reference. <strong>Each doubling costs a point.</strong></figcaption>
-      </figure>
-
-      <figure class="lower" aria-label={`Example: ${realRatio}× on the real input gives ${realNote}, ${scaledRatio}× on a 10× input gives ${scaledNote}: the note is ${Math.min(realNote, scaledNote)}`}>
-        <div class="measure">
-          <span class="measure-what">Real input</span>
-          <span class="measure-ratio">{realRatio}×</span>
-          <span class="measure-note">{realNote}</span>
-        </div>
-        <div class="measure worse">
-          <span class="measure-what">10× input</span>
-          <span class="measure-ratio">{scaledRatio}×</span>
-          <span class="measure-note">{scaledNote}</span>
-        </div>
-        <span class="arrow" aria-hidden="true">→</span>
-        <div class="result small">
-          <span class="result-value">{Math.min(realNote, scaledNote)}</span>
-          <span class="result-label">the lower one</span>
-        </div>
-        <figcaption>Fast now but slow at scale still loses points.</figcaption>
-      </figure>
-      <RuleRows counts={PERFORMANCE.counts} ignored={PERFORMANCE.doesNotCount} />
     </section>
 
     <!-- Idiomatic -->
@@ -327,6 +347,42 @@ for (const id of ids)
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 10px;
+  }
+
+  .weight {
+    margin-left: 2px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: color-mix(in srgb, currentColor 10%, transparent);
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .crowns {
+    padding: 18px 20px;
+  }
+
+  .crowns-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 6px;
+    font-family: var(--font-display);
+    font-size: 18px;
+  }
+
+  .crowns p {
+    margin: 0 0 8px;
+    color: var(--muted);
+  }
+
+  .crown-rules {
+    margin: 0;
+    padding-left: 18px;
+    display: grid;
+    gap: 4px;
+    font-size: 14px;
   }
 
   .note-tile {

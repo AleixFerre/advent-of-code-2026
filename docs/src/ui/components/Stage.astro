@@ -1,12 +1,26 @@
 ---
 import { Code } from "astro:components";
-import { solutions } from "../../container";
+import { catalog, solutions } from "../../container";
 import { avatarUrl } from "../../domain/author";
 import { PARTS, type Day } from "../../domain/day";
 import { authorSlug, type DayView } from "../../domain/day-view";
-import { CRITERIA, criterionLabel, formatTime, rankPart, referenceOf } from "../../domain/review";
+import {
+  CRITERIA,
+  CRITERION_LABEL,
+  type Criterion,
+  criterionLabel,
+  crownsOver,
+  crownTally,
+  formatTime,
+  rankPart,
+  referenceOf,
+  reviewedParts,
+} from "../../domain/review";
 import { rubricUrl } from "../routes";
 import Avatar from "./Avatar.astro";
+import Crown from "./Crown.astro";
+import ReviewText from "./ReviewText.astro";
+import RubricIcon from "./rubric/RubricIcon.astro";
 import Place from "./Place.astro";
 
 interface Props {
@@ -47,7 +61,10 @@ const reviews = parts.flatMap(({ part, files }) => {
   const review = day.review?.[part];
   if (!review) return [];
   const reference = referenceOf(review);
-  const ranking = [...(reference ? [{ ...reference, rank: undefined }] : []), ...rankPart(review)];
+  const ranking = [
+    ...(reference ? [{ ...reference, rank: undefined, crowns: [] as Criterion[] }] : []),
+    ...rankPart(review).map((solution) => ({ ...solution, crowns: crownsOver(solution.review, reference?.review) })),
+  ];
   const order = files.map((file) => file.author.name);
   const position = (name: string) => (order.includes(name) ? order.indexOf(name) : order.length);
   const approaches = [...ranking]
@@ -55,6 +72,11 @@ const reviews = parts.flatMap(({ part, files }) => {
     .map(({ author, review }) => ({ author, approach: review.approach }));
   return [{ part, problem: review.problem, scaledInput: review.scaledInput, approaches, ranking }];
 });
+
+// Each member's crowns over the reference so far, by criterion: every reviewed day, this one included.
+const crowns = crownTally(reviewedParts(catalog.days));
+const crownsToday = crownTally(reviewedParts([day]));
+const todayOf = (name: string) => crownsToday.find((row) => row.author.name === name);
 ---
 
 <section
@@ -275,11 +297,62 @@ const reviews = parts.flatMap(({ part, files }) => {
 
     <div class="tab-panel review" id={`review-tab-${day.number}`} data-panel="review" hidden={shownTab !== "review"}>
       {
+        crowns.length > 0 && (
+          <section class="crown-board" aria-labelledby={`crowns-${day.number}`}>
+            <h3 id={`crowns-${day.number}`} class="ranking-head">
+              <span class="crown-title">
+                <Crown size={18} label="" /> Crowns
+              </span>
+              <small>Beating the reference, every day so far</small>
+            </h3>
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Who</th>
+                  {CRITERIA.map((c) => (
+                    <th scope="col" title={CRITERION_LABEL[c]} aria-label={CRITERION_LABEL[c]}>
+                      <RubricIcon name={c} size={16} />
+                    </th>
+                  ))}
+                  <th scope="col">Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {crowns.map(({ author, crowns: byCriterion, total }) => (
+                  <tr>
+                    <th scope="row">
+                      <Avatar author={author} size={20} />
+                      {author.name}
+                    </th>
+                    {CRITERIA.map((c) => {
+                      const today = todayOf(author.name)?.crowns[c] ?? 0;
+                      return (
+                        <td
+                          class:list={{ none: byCriterion[c] === 0 }}
+                          title={`${author.name}: ${byCriterion[c]} ${CRITERION_LABEL[c].toLowerCase()} ${byCriterion[c] === 1 ? "crown" : "crowns"}${today ? `, ${today} on ${day.label}` : ""}`}
+                        >
+                          {byCriterion[c]}
+                          {today > 0 && <small class="today">+{today}</small>}
+                        </td>
+                      );
+                    })}
+                    <td class:list={["total", { none: total === 0 }]}>{total}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p class="crown-note">
+              <small>+n: crowns won on this day.</small>
+            </p>
+          </section>
+        )
+      }
+      {
         reviews.map(({ part, problem, scaledInput, approaches, ranking }) => (
           <div class="review-part" data-review-part={part} hidden={part !== shownPart}>
             <section aria-labelledby={`problem-${day.number}-${part}`}>
               <h3 id={`problem-${day.number}-${part}`}>The problem</h3>
-              <p class="problem">{problem}</p>
+              <p class="problem"><ReviewText text={problem} /></p>
 
               <h4>How each of us solved it</h4>
               <ul class="approaches">
@@ -287,7 +360,7 @@ const reviews = parts.flatMap(({ part, files }) => {
                   <li>
                     <Avatar author={author} size={24} />
                     <p>
-                      <strong>{author.name}</strong> {approach}
+                      <strong>{author.name}</strong> <ReviewText text={approach} />
                     </p>
                   </li>
                 ))}
@@ -300,7 +373,7 @@ const reviews = parts.flatMap(({ part, files }) => {
                 <a class="rubric-link" href={rubricUrl()}>How it's scored</a>
               </h3>
               <ol class="ranked">
-                {ranking.map(({ rank, author, score, review }) => (
+                {ranking.map(({ rank, author, score, review, crowns: crowned }) => (
                   <li
                     class:list={{ first: rank === 1, reference: rank === undefined }}
                     data-review-author={authorSlug(author)}
@@ -319,6 +392,12 @@ const reviews = parts.flatMap(({ part, files }) => {
                       <strong class="who">
                         {author.name}
                         {rank === undefined && <small class="ref-note">Not ranked</small>}
+                        {crowned.length > 0 && (
+                          <span class="crown-count" title={`Beats the reference on ${crowned.map((c) => CRITERION_LABEL[c].toLowerCase()).join(", ")}`}>
+                            <Crown size={15} label="" />
+                            {crowned.length > 1 && <span>×{crowned.length}</span>}
+                          </span>
+                        )}
                       </strong>
                       <span class="score">
                         {score.toFixed(1)}
@@ -334,6 +413,12 @@ const reviews = parts.flatMap(({ part, files }) => {
                               <span class="fill" style={`width: ${review.scores[c] * 10}%`} />
                             </span>
                             <span class="value">{review.scores[c]}</span>
+                            {crowned.includes(c) && (
+                              <Crown
+                                size={14}
+                                label={c === "performance" ? "Faster than the reference" : "Above the reference's score"}
+                              />
+                            )}
                           </dd>
                         </div>
                       ))}
@@ -350,7 +435,7 @@ const reviews = parts.flatMap(({ part, files }) => {
                         <span class="eyebrow">Pros</span>
                         <ul class="pros">
                           {review.pros.map((pro) => (
-                            <li>{pro}</li>
+                            <li><ReviewText text={pro} /></li>
                           ))}
                         </ul>
                       </div>
@@ -359,7 +444,7 @@ const reviews = parts.flatMap(({ part, files }) => {
                           <span class="eyebrow">Cons</span>
                           <ul class="cons">
                             {review.cons.map((con) => (
-                              <li>{con}</li>
+                              <li><ReviewText text={con} /></li>
                             ))}
                           </ul>
                         </div>
@@ -1375,6 +1460,94 @@ const reviews = parts.flatMap(({ part, files }) => {
     overflow-y: auto;
     padding: 16px;
     font-size: 14px;
+  }
+
+  .crown-board {
+    margin-bottom: 24px;
+  }
+
+  .crown-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .crown-board h3 small {
+    font-family: var(--font-body);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--muted);
+  }
+
+  .crown-board table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .crown-board thead th:first-child {
+    width: 36%;
+  }
+
+  .crown-board th,
+  .crown-board td {
+    padding: 6px 4px;
+    border-bottom: 1px solid var(--border);
+    text-align: center;
+  }
+
+  .crown-board thead th {
+    vertical-align: middle;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+
+  .crown-board tbody th {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    text-align: left;
+    font-weight: 600;
+  }
+
+  .crown-board td {
+    font-weight: 700;
+    color: #b8860b;
+  }
+
+  .crown-board td.none {
+    font-weight: 400;
+    color: var(--faint);
+  }
+
+  .crown-board .total {
+    border-left: 1px solid var(--border);
+  }
+
+  .crown-board .today {
+    margin-left: 3px;
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+
+  .crown-note {
+    margin: 6px 0 0;
+    color: var(--faint);
+  }
+
+  .crown-count {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    margin-left: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #b8860b;
+    vertical-align: middle;
   }
 
   .review-part {

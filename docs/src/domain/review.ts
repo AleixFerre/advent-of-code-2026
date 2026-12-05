@@ -5,10 +5,15 @@
  */
 import { REFERENCE, TEAM, type Author } from "./author";
 import { PARTS, type Part } from "./day";
+import { performanceNote } from "./rubric";
 
-/** What a score out of 10 is made of; the overall note is their mean. */
-export const CRITERIA = ["correctness", "readability", "performance", "idiomatic"] as const;
+/** What a score out of 10 is made of, heaviest first; the overall note is their weighted mean. */
+export const CRITERIA = ["correctness", "performance", "readability", "idiomatic"] as const;
 export type Criterion = (typeof CRITERIA)[number];
+
+/** How much each criterion weighs in the overall note: 4·correctness + 3·performance + 2·readability + 1·idiomatic. */
+export const WEIGHTS: Record<Criterion, number> = { correctness: 4, performance: 3, readability: 2, idiomatic: 1 };
+const TOTAL_WEIGHT = CRITERIA.reduce((sum, c) => sum + WEIGHTS[c], 0);
 
 /** The language a solution is judged in: idiomatic means idiomatic for it. */
 export type ReviewLanguage = "ts" | "java";
@@ -62,10 +67,65 @@ export function defineReview(review: DayReview): DayReview {
   return review;
 }
 
-/** The note out of 10: the mean of the criteria, to one decimal. */
+/** The note out of 10: the criteria's mean weighted by `WEIGHTS`, to one decimal. */
 export function overallScore(scores: Record<Criterion, number>): number {
-  const mean = CRITERIA.reduce((sum, c) => sum + scores[c], 0) / CRITERIA.length;
+  const mean = CRITERIA.reduce((sum, c) => sum + WEIGHTS[c] * scores[c], 0) / TOTAL_WEIGHT;
   return Math.round(mean * 10) / 10;
+}
+
+/**
+ * The part's best median times, on the real input and on the scaled-up one:
+ * every performance note is measured against them, the reference's included.
+ */
+export function fastestTimes(part: PartReview): { timeMs?: number; scaledMs?: number } {
+  const solutions = Object.values(part.solutions).filter((s): s is SolutionReview => s !== undefined);
+  const best = (times: (number | undefined)[]) => {
+    const known = times.filter((t): t is number => t !== undefined);
+    return known.length ? Math.min(...known) : undefined;
+  };
+  const timeMs = best(solutions.map((s) => s.timeMs));
+  const scaledMs = best(solutions.map((s) => s.scaledMs));
+  return { ...(timeMs !== undefined ? { timeMs } : {}), ...(scaledMs !== undefined ? { scaledMs } : {}) };
+}
+
+/** The performance note a solution's times earn in its part (`performanceNote` against `fastestTimes`). */
+export function performanceIn(part: PartReview, solution: Pick<SolutionReview, "timeMs" | "scaledMs">): number | undefined {
+  const fastest = fastestTimes(part);
+  if (solution.timeMs === undefined || fastest.timeMs === undefined) return undefined;
+  const scaledRatio =
+    solution.scaledMs !== undefined && fastest.scaledMs !== undefined ? solution.scaledMs / fastest.scaledMs : undefined;
+  return performanceNote(solution.timeMs / fastest.timeMs, scaledRatio);
+}
+
+/**
+ * The criteria on which a solution beats the part's reference: a crown each.
+ * The reference is graded like everyone (blind, and timed against the
+ * fastest solution), so a crown is simply a higher score.
+ */
+export function crownsOver(solution: SolutionReview, reference: SolutionReview | undefined): Criterion[] {
+  if (!reference) return [];
+  return CRITERIA.filter((c) => solution.scores[c] > reference.scores[c]);
+}
+
+/** Each ranked member's crowns over the reference, by criterion, over the given parts, in team order. */
+export function crownTally(parts: readonly ReviewedPart[]): { author: Author; crowns: Record<Criterion, number>; total: number }[] {
+  const byAuthor = new Map<string, { author: Author; crowns: Record<Criterion, number>; total: number }>();
+  for (const { ranking, reference } of parts) {
+    for (const { author, review } of ranking) {
+      const entry = byAuthor.get(author.name) ?? {
+        author,
+        crowns: Object.fromEntries(CRITERIA.map((c) => [c, 0])) as Record<Criterion, number>,
+        total: 0,
+      };
+      for (const c of crownsOver(review, reference?.review)) {
+        entry.crowns[c]++;
+        entry.total++;
+      }
+      byAuthor.set(author.name, entry);
+    }
+  }
+  const order = (name: string) => TEAM.findIndex((member) => member.name === name);
+  return [...byAuthor.values()].sort((a, b) => order(a.author.name) - order(b.author.name));
 }
 
 export interface RankedSolution {

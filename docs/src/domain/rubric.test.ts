@@ -3,10 +3,10 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { REFERENCE } from "./author";
 import { PARTS } from "./day";
-import type { DayReview } from "./review";
+import { performanceIn, type DayReview } from "./review";
 import { performanceNote, performanceScore } from "./rubric";
 
-test("performanceScore loses a point for each doubling past 1.5× the reference", () => {
+test("performanceScore loses a point for each doubling past 1.5× the fastest", () => {
   expect(performanceScore(0.8)).toBe(10);
   expect(performanceScore(1.5)).toBe(10);
   expect(performanceScore(2)).toBe(9);
@@ -26,26 +26,18 @@ const daysDir = join(import.meta.dir, "../days");
 const days = readdirSync(daysDir).filter((name) => /^day-\d\d$/.test(name));
 
 describe.each(days)("%s's review follows the rubric", (day) => {
-  test("each performance note matches its times against the reference", async () => {
+  test("each performance note, the reference's included, matches its times against the part's fastest", async () => {
     const review: DayReview = (await import(join(daysDir, day, "review.ts"))).default;
     for (const part of PARTS) {
       const partReview = review[part];
       if (!partReview) continue;
-      const reference = partReview.solutions[REFERENCE.name];
-      expect(reference?.timeMs).toBeDefined();
+      expect(partReview.solutions[REFERENCE.name]?.timeMs).toBeDefined();
       for (const [name, solution] of Object.entries(partReview.solutions)) {
-        if (!solution || name === REFERENCE.name) continue;
+        if (!solution) continue;
         const where = `${day} part ${part}, ${name}`;
         expect(solution.timeMs, where).toBeDefined();
-        if (partReview.scaledInput) {
-          expect(solution.scaledMs, where).toBeDefined();
-          expect(reference?.scaledMs, where).toBeDefined();
-        }
-        const scaledRatio =
-          solution.scaledMs !== undefined && reference?.scaledMs !== undefined
-            ? solution.scaledMs / reference.scaledMs
-            : undefined;
-        expect(solution.scores.performance, where).toBe(performanceNote(solution.timeMs! / reference!.timeMs!, scaledRatio));
+        if (partReview.scaledInput) expect(solution.scaledMs, where).toBeDefined();
+        expect(solution.scores.performance, where).toBe(performanceIn(partReview, solution)!);
       }
     }
   });

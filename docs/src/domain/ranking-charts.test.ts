@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { TEAM } from "./author";
-import { decades, placeRace, referenceCriteria, timesSlower } from "./ranking-charts";
+import { crownRace, decades, placeRace, referenceCriteria, timesSlower } from "./ranking-charts";
 import { reviewedParts, type SolutionReview } from "./review";
 
 const solution = (n: number, timeMs?: number): SolutionReview => ({
@@ -53,4 +53,40 @@ test("timesSlower keeps one decimal under 10×", () => {
 test("referenceCriteria averages the reference's scores", () => {
   expect(referenceCriteria(parts)).toEqual({ correctness: 8, readability: 8, performance: 8, idiomatic: 8 });
   expect(referenceCriteria([])).toBeUndefined();
+});
+
+describe("crownRace", () => {
+  const scored = (correctness: number, performance: number, readability: number, idiomatic: number): SolutionReview => ({
+    approach: "",
+    scores: { correctness, performance, readability, idiomatic },
+    pros: [],
+    cons: [],
+  });
+  const crowned = reviewedParts([
+    {
+      number: 1,
+      review: {
+        1: { problem: "", solutions: { Reference: scored(10, 9, 9, 9), Aleix: scored(10, 10, 10, 9), Joel: scored(10, 9, 9, 9) } },
+        2: { problem: "", solutions: { Reference: scored(10, 9, 9, 9), Joel: scored(10, 9, 9, 10) } },
+      },
+    },
+  ]);
+
+  test("adds each part's crowns to the total so far, and keeps the total where a member wasn't reviewed", () => {
+    const [aleix, arnau, joel] = crownRace(crowned, TEAM);
+    expect(aleix!.stops.map((s) => [s.won, s.total])).toEqual([
+      [["performance", "readability"], 2],
+      [[], 2],
+    ]);
+    expect(arnau!.stops.map((s) => s.total)).toEqual([0, 0]);
+    expect(joel!.stops.map((s) => [s.won, s.total])).toEqual([
+      [[], 0],
+      [["idiomatic"], 1],
+    ]);
+  });
+
+  test("spreads members with the same total in the given order", () => {
+    const [aleix, arnau, joel] = crownRace(crowned, TEAM);
+    expect([aleix, arnau, joel].map((s) => s!.stops[0]!.spread)).toEqual([0, -0.5, 0.5]);
+  });
 });

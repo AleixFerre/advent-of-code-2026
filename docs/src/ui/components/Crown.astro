@@ -1,0 +1,45 @@
+---
+/**
+ * A gold crown: a member's solution beat the reference on a criterion.
+ * Labelled by default; pass `label=""` when the text beside it already says it.
+ */
+interface Props {
+  /** Height in CSS pixels. */
+  size?: number;
+  /** What the crown is for, read out and shown on hover. */
+  label?: string;
+}
+
+const { size = 16, label = "Beats the reference" } = Astro.props;
+---
+
+<svg
+  class="crown"
+  width={size}
+  height={size}
+  viewBox="0 0 24 24"
+  role={label ? "img" : undefined}
+  aria-label={label || undefined}
+  aria-hidden={label ? undefined : "true"}
+>
+  {label && <title>{label}</title>}
+  <path
+    d="M3 8.5l4.6 3.7L12 5l4.4 7.2L21 8.5l-1.8 10H4.8z"
+    fill="#f5c542"
+    stroke="#b8860b"
+    stroke-width="1.3"
+    stroke-linejoin="round"
+  />
+  <rect x="4.8" y="18.5" width="14.4" height="2.5" rx="0.8" fill="#e0ac2b" stroke="#b8860b" stroke-width="1.1" />
+  <circle cx="3" cy="8.5" r="1.4" fill="#f5c542" stroke="#b8860b" stroke-width="1" />
+  <circle cx="12" cy="5" r="1.4" fill="#f5c542" stroke="#b8860b" stroke-width="1" />
+  <circle cx="21" cy="8.5" r="1.4" fill="#f5c542" stroke="#b8860b" stroke-width="1" />
+</svg>
+
+<style>
+  .crown {
+    flex: none;
+    display: inline-block;
+    vertical-align: -0.15em;
+  }
+</style>
