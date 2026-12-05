@@ -175,4 +175,4 @@ If you ever find a number written by hand on those pages, derive it from the rev
 |---|---|
 | `scripts/bench.ts` | Runs and times every TypeScript solution of a day on the real input or `--input`. Reports the answer, median/min/max, the ratio to the reference and differing answers. |
 | `scripts/JavaBench.java` | Harness for timing a Java solution after a JIT warm-up. Copy it to the scratchpad, paste the code in, and launch it with the JDK's single-file launcher. |
-| `scripts/shot.mjs` | Screenshots a page of the running dev server after given waits (`--dark`, `--width`, `--height`) and reports page errors. |
+| `scripts/shot.mjs` | Screenshots a page of the running dev server after given waits (`--dark`, `--width`, `--height`, `--pick <option value>` to choose a stage option first) and reports page errors. |

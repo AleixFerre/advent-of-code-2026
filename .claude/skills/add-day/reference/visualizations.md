@@ -110,6 +110,7 @@ Then compare that list with the model (candidates, order, total), the drawing (l
 ```sh
 cd docs && bun test && npx astro check          # all tests pass, 0 errors
 node ../.claude/skills/add-day/scripts/shot.mjs http://localhost:4321/day/N/part/P/<variant>/ <scratchpad>/vP.png 2500 4000
+node ../.claude/skills/add-day/scripts/shot.mjs http://localhost:4321/day/N/part/P/ <scratchpad>/race.png 8000 --pick race   # an option other than the default
 bun run og:capture                              # after any visualization change: refresh og-capture.png
 ```
 

@@ -645,7 +645,7 @@ export async function mountStage(root: HTMLElement, { inputs, createStageService
   const urlSeed = parseSeed(new URLSearchParams(location.search).get("seed"));
   let seed: Seed = urlSeed ?? newSeed(Math.random);
   let random = generator && randomInput(generator, seed);
-  let offered = availableOptions(runner.options, random);
+  let offered = availableOptions(runner.options, random, part);
   const options = defaultOptions(offered, urlSeed !== undefined);
 
   const run = async () => {
@@ -663,7 +663,7 @@ export async function mountStage(root: HTMLElement, { inputs, createStageService
     if (!generator) return;
     seed = newSeed(Math.random);
     random = randomInput(generator, seed);
-    offered = availableOptions(runner.options, random);
+    offered = availableOptions(runner.options, random, part);
     renderOptions(optionsEl, offered, options, run);
     run();
   });
@@ -729,6 +729,9 @@ export async function mountStage(root: HTMLElement, { inputs, createStageService
       part = Number(button.dataset.part) as Part;
       if (part !== from) followAuthor(from, part);
       for (const b of partButtons) b.setAttribute("aria-pressed", String(b === button));
+      // A choice can name each part's own sample.
+      offered = availableOptions(runner.options, random, part);
+      renderOptions(optionsEl, offered, options, run);
       showCode();
       showAddress();
       run();

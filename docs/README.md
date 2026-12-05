@@ -149,13 +149,15 @@ The only way to pick an input is a day's own option select (for day 1, **Input**
 - The sample is whatever the visualization imports (e.g. `import sample from "./sample.txt?raw"`).
 - *Random input* comes from the day's `generator.ts`, built from a seed in the browser, and reaches the run as `ctx.input` (`""` when the day has no generator).
 
-Mark choices that run on it with `needsInput: true`; they're only offered when the day has a generator. A `label` can be a function of the input, to name and describe it:
+Mark choices that run on it with `needsInput: true`; they're only offered when the day has a generator. A `label` can be a function of the input (and the part shown), to name and describe it. When the parts have samples of their own, give the label once per part:
 
 ```ts
 choices: [
-  { value: "small", label: "Sample" },
+  { value: "small", label: `Sample · ${countLabel(sample)}` },
   { value: "full", label: (input) => `${input.name} · ${parseNumbers(input.text).length} numbers`, needsInput: true },
 ],
+// Day 4: each part has its own sample.
+{ value: "small", label: { 1: `Sample · ${inputLabel(sample1, 1)}`, 2: `Sample · ${inputLabel(sample2, 2)}` } },
 ```
 
 ### Random inputs

@@ -115,10 +115,11 @@ export interface VizChoice {
   value: string;
   /**
    * Text shown in the select. A `needsInput` choice can use a function of the
-   * full input it is offered with, to name and describe it
-   * (e.g. `${input.name} · 2,001 numbers`).
+   * full input it is offered with and the part shown, to name and describe it
+   * (e.g. `${input.name} · 2,001 numbers`). A choice whose text depends on
+   * the part alone (each part's own sample) gives one per part.
    */
-  label: string | ((input: FullInput) => string);
+  label: string | Readonly<Record<Part, string>> | ((input: FullInput, part: Part) => string);
   /**
    * The choice runs on `ctx.input`, the day's random input. It is only
    * offered when the day has a generator.
@@ -141,9 +142,9 @@ export interface OfferedOption {
 
 /**
  * Drops the choices that need the full input when there is none (and options
- * left empty), and resolves the labels that depend on it.
+ * left empty), and resolves the labels that depend on it and on the part shown.
  */
-export function availableOptions(options: readonly VizOption[], input: FullInput | undefined): OfferedOption[] {
+export function availableOptions(options: readonly VizOption[], input: FullInput | undefined, part: Part = 1): OfferedOption[] {
   return options
     .map((option) => ({
       id: option.id,
@@ -152,7 +153,7 @@ export function availableOptions(options: readonly VizOption[], input: FullInput
         .filter((c) => input !== undefined || !c.needsInput)
         .map((c) => ({
           value: c.value,
-          label: typeof c.label === "function" ? (input ? c.label(input) : c.value) : c.label,
+          label: typeof c.label === "function" ? (input ? c.label(input, part) : c.value) : typeof c.label === "string" ? c.label : c.label[part],
           needsInput: Boolean(c.needsInput),
         })),
     }))
