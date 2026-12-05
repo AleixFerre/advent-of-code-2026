@@ -7,7 +7,9 @@ description: Add or redo an Advent of Code day in this repo end to end — get t
 
 This app exists to **compare the team's proposals** for each puzzle. Each solution is shown with its own code, replayed as an animation that does exactly what *that* code does, reviewed on four criteria against the others and against a reference, and ranked. The rankings are computed from the reviews. Everything below serves one bar: on the same input, a viewer can see how each proposal differs from the others: its loops, order, checks, data structures, names, bugs and speed.
 
-Work through the steps in order. Read [reference/visualizations.md](reference/visualizations.md) before step 9 and [reference/reviews.md](reference/reviews.md) before step 8.
+Work through the steps in order. Read [reference/visualizations.md](reference/visualizations.md) before step 9 and [reference/reviews.md](reference/reviews.md) before step 6.
+
+**Scoring always follows the rubric in `docs/src/domain/rubric.ts`** (shown to the team at `/rubric/`): the same rules for every member and every language, only inputs the puzzle can give, Java judged and timed as Java, performance computed from measured times, and the fairness check in [reference/reviews.md](reference/reviews.md#the-fairness-check-before-saving) before any review is saved. This holds every time a review is written or touched, however small the change.
 
 ## Who and where
 
@@ -120,22 +122,27 @@ Write `dayN-P-reference.ts`, one file per part, each standing on its own. It is 
 
      This JDK isn't on `PATH`; it times the code after a JIT warm-up.
 
-Write each median down. It becomes the review's `timeMs`, rounded like the existing days (0.43, 1.8, 9.8, 67, 481).
+Write each median down. It becomes the review's `timeMs` (0.44, 1.7, 9.6, 70, 473).
+
+Then build a **scaled-up input** in the scratchpad (10× the real one or more, shaped like it: e.g. a 400×400 grid, 50,000 letters, a 10× barcode with a 10× pattern) and time **every** solution on it the same way, the reference and Joel's Java included. Those medians are the review's `scaledMs`, and the part's `scaledInput` names the input. Skip `bench.ts` for Joel's TypeScript port here: it isn't scored and can be far slower than his Java.
 
 ## 7. Run the edge cases
 
 Run every solution, with `bench.ts --input` or JavaBench, on:
 
-- **The puzzle's example:** as given, with a trailing newline, and with CRLF line endings.
+- **The puzzle's example:** as given.
 - **Generated inputs:** several seeds from the day's generator (step 9), checked against the reference.
-- **The puzzle's corner cases:** a value or colour that's missing, an empty input, ties, the edges of a grid.
-- **A scaled-up input** (10× or more, e.g. a 400×400 grid or 50,000 letters): this measures how each solution scales, which matters more to the performance score than a millisecond on the real input.
+- **The puzzle's corner cases the statement allows:** a value or colour that's missing, ties, the edges of a grid.
 
-Note exactly what each solution does: right, wrong (with what answer), `NaN`, a crash or a hang. These results become the review's pros and cons.
+Don't test what the rubric says doesn't count: trailing newlines, CRLF, blank lines, characters outside the puzzle's alphabet, empty inputs. Those results never reach a review.
+
+Note exactly what each solution does: right, or wrong (with what answer). These results become the review's correctness note, pros and cons.
 
 ## 8. Review and score
 
-Write `docs/src/days/day-XX/review.ts`. Follow [reference/reviews.md](reference/reviews.md): the format, the rubric for each criterion, how to calibrate against the existing days, and how to write pros and cons.
+Write `docs/src/days/day-XX/review.ts`. Follow [reference/reviews.md](reference/reviews.md) and the rubric in `docs/src/domain/rubric.ts`: score each criterion by its rule, compute performance with `performanceNote`, run the fairness check, then `cd docs && bun test` (the rubric test fails on any performance note that doesn't match its times).
+
+Never score a new day to match the old days' notes: the rubric is the bar, not the previous scores. If you find a rule that has to change, change `rubric.ts`, tell the user, and rescore every day.
 
 ## 9. Visualization
 
@@ -152,9 +159,9 @@ Nothing on the rankings is written by hand. All of it is computed from the `revi
 
 So "updating the rankings" means:
 
-- **Complete data:** every ranked solution has `scores` and `timeMs`, and the reference has `timeMs`.
+- **Complete data:** every ranked solution and the reference have `scores`, `timeMs` and `scaledMs`, and each part has `scaledInput`.
 - **The right language:** `language: "java"` is set for Java solutions.
-- **A visual check:** open `/ranking/` and `/` with `scripts/shot.mjs` and confirm the new day appears and the order makes sense.
+- **A visual check:** open `/ranking/`, `/rubric/` and `/` with `scripts/shot.mjs` and confirm the new day appears and the order follows from the reviews.
 
 If you ever find a number written by hand on those pages, derive it from the reviews instead.
 

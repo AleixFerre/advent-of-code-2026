@@ -20,3 +20,8 @@ export function dayPreviewImage(day: number): string {
 export function rankingUrl(): string {
   return url("ranking/");
 }
+
+/** How every solution is scored (see `pages/rubric.astro`). */
+export function rubricUrl(): string {
+  return url("rubric/");
+}

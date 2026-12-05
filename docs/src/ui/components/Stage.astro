@@ -5,6 +5,7 @@ import { avatarUrl } from "../../domain/author";
 import { PARTS, type Day } from "../../domain/day";
 import { authorSlug, type DayView } from "../../domain/day-view";
 import { CRITERIA, criterionLabel, formatTime, rankPart, referenceOf } from "../../domain/review";
+import { rubricUrl } from "../routes";
 import Avatar from "./Avatar.astro";
 import Place from "./Place.astro";
 
@@ -52,7 +53,7 @@ const reviews = parts.flatMap(({ part, files }) => {
   const approaches = [...ranking]
     .sort((a, b) => position(a.author.name) - position(b.author.name))
     .map(({ author, review }) => ({ author, approach: review.approach }));
-  return [{ part, problem: review.problem, approaches, ranking }];
+  return [{ part, problem: review.problem, scaledInput: review.scaledInput, approaches, ranking }];
 });
 ---
 
@@ -274,7 +275,7 @@ const reviews = parts.flatMap(({ part, files }) => {
 
     <div class="tab-panel review" id={`review-tab-${day.number}`} data-panel="review" hidden={shownTab !== "review"}>
       {
-        reviews.map(({ part, problem, approaches, ranking }) => (
+        reviews.map(({ part, problem, scaledInput, approaches, ranking }) => (
           <div class="review-part" data-review-part={part} hidden={part !== shownPart}>
             <section aria-labelledby={`problem-${day.number}-${part}`}>
               <h3 id={`problem-${day.number}-${part}`}>The problem</h3>
@@ -294,7 +295,10 @@ const reviews = parts.flatMap(({ part, files }) => {
             </section>
 
             <section aria-labelledby={`ranking-${day.number}-${part}`}>
-              <h3 id={`ranking-${day.number}-${part}`}>Ranking</h3>
+              <h3 id={`ranking-${day.number}-${part}`} class="ranking-head">
+                Ranking
+                <a class="rubric-link" href={rubricUrl()}>How it's scored</a>
+              </h3>
               <ol class="ranked">
                 {ranking.map(({ rank, author, score, review }) => (
                   <li
@@ -337,6 +341,7 @@ const reviews = parts.flatMap(({ part, files }) => {
                     {review.timeMs !== undefined && (
                       <p class="time">
                         {formatTime(review.timeMs)} on the real input
+                        {review.scaledMs !== undefined && scaledInput && ` · ${formatTime(review.scaledMs)} on ${scaledInput}`}
                         {review.language === "java" ? " · Java, warmed-up JVM" : " · TypeScript, Bun"}
                       </p>
                     )}
@@ -1382,6 +1387,19 @@ const reviews = parts.flatMap(({ part, files }) => {
     margin: 0 0 8px;
     font-family: var(--font-display);
     font-size: 17px;
+  }
+
+  .review .ranking-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .rubric-link {
+    font-family: var(--font-body);
+    font-size: 13px;
+    font-weight: 500;
   }
 
   .review h4 {

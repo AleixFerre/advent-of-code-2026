@@ -1,0 +1,799 @@
+---
+import { YEAR } from "../domain/calendar";
+import { CRITERIA, CRITERION_LABEL, overallScore, TIE_BREAKERS, type Criterion } from "../domain/review";
+import {
+  CORRECTNESS,
+  HABITS,
+  IDIOMATIC,
+  PERFORMANCE,
+  PRINCIPLES,
+  READABILITY,
+  performanceScore,
+} from "../domain/rubric";
+import Chip from "../ui/components/rubric/Chip.astro";
+import Ladder from "../ui/components/rubric/Ladder.astro";
+import RuleRows from "../ui/components/rubric/RuleRows.astro";
+import RubricIcon from "../ui/components/rubric/RubricIcon.astro";
+import Layout from "../ui/layouts/Layout.astro";
+import { rankingUrl } from "../ui/routes";
+
+// The worked example at the top: four notes and the note they make.
+const example: Record<Criterion, number> = { correctness: 10, readability: 8, performance: 9, idiomatic: 7 };
+const exampleNote = overallScore(example);
+
+// Performance: an example where the bigger input gives away a worse complexity.
+const realRatio = 2;
+const scaledRatio = 45;
+const realNote = performanceScore(realRatio);
+const scaledNote = performanceScore(scaledRatio);
+
+// Idiomatic: start at 10, one point per different habit.
+const countdown = ["var", "==", "x!"];
+
+const pct = (level: number) => `${level * 10}%`;
+---
+
+<Layout
+  title="Rubric"
+  description={`How every Advent of Code ${YEAR} solution of the team is scored: what counts, what doesn't, and the scale behind each note.`}
+  section="rubric"
+  sidebar={false}
+>
+  <div class="rubric">
+    <header class="intro">
+      <h1>How solutions are scored</h1>
+      <p>Four notes out of 10. Their mean is the solution's note, and the <a href={rankingUrl()}>ranking</a> averages it over every part.</p>
+    </header>
+
+    <!-- How a note is made -->
+    <figure class="card formula" aria-label={`Example: ${CRITERIA.map((c) => `${CRITERION_LABEL[c]} ${example[c]}`).join(", ")} make a note of ${exampleNote}`}>
+      <ol class="notes">
+        {
+          CRITERIA.map((c) => (
+            <li class="note-tile">
+              <a href={`#${c}`} class="note-icon">
+                <RubricIcon name={c} size={22} />
+              </a>
+              <span class="note-name">{CRITERION_LABEL[c]}</span>
+              <span class="note-value">{example[c]}</span>
+              <span class="meter" aria-hidden="true"><span style={`width: ${pct(example[c])}`} /></span>
+            </li>
+          ))
+        }
+      </ol>
+      <span class="equals" aria-hidden="true">=</span>
+      <div class="result">
+        <span class="result-value">{exampleNote.toFixed(1)}</span>
+        <span class="result-label">the mean</span>
+      </div>
+      <figcaption class="ties">
+        <span class="ties-label">Same note?</span>
+        {
+          TIE_BREAKERS.map((c, i) => (
+            <>
+              {i > 0 && <span class="then" aria-hidden="true">›</span>}
+              <span class="tie">{CRITERION_LABEL[c]}</span>
+            </>
+          ))
+        }
+      </figcaption>
+    </figure>
+
+    <!-- Ground rules -->
+    <section aria-labelledby="rules">
+      <h2 id="rules" class="section-title">Ground rules</h2>
+      <ul class="principles">
+        {
+          PRINCIPLES.map((p) => (
+            <li>
+              <span class="badge">
+                <RubricIcon name={p.icon} size={20} />
+              </span>
+              <div>
+                <strong>{p.label}</strong>
+                <p>{p.detail}</p>
+              </div>
+            </li>
+          ))
+        }
+      </ul>
+    </section>
+
+    <!-- Correctness -->
+    <section class="card criterion" id="correctness" aria-labelledby="h-correctness">
+      <header class="criterion-head">
+        <span class="badge big"><RubricIcon name="correctness" size={24} /></span>
+        <div>
+          <h2 id="h-correctness">{CRITERION_LABEL.correctness}</h2>
+          <p>{CORRECTNESS.question}</p>
+        </div>
+      </header>
+      <div class="criterion-body">
+        <figure class="sieve" aria-label="Which inputs count">
+          <div class="pile yes">
+            <span class="pile-title"><RubricIcon name="check" size={16} /> Tested</span>
+            <ul class="chips">{CORRECTNESS.counts.map((r) => <li><Chip rule={r} kind="yes" /></li>)}</ul>
+          </div>
+          <div class="pile no">
+            <span class="pile-title"><RubricIcon name="cross" size={16} /> Never counts</span>
+            <ul class="chips">{CORRECTNESS.doesNotCount.map((r) => <li><Chip rule={r} kind="no" /></li>)}</ul>
+          </div>
+        </figure>
+        <Ladder steps={CORRECTNESS.scale} />
+      </div>
+    </section>
+
+    <!-- Readability -->
+    <section class="card criterion" id="readability" aria-labelledby="h-readability">
+      <header class="criterion-head">
+        <span class="badge big"><RubricIcon name="readability" size={24} /></span>
+        <div>
+          <h2 id="h-readability">{CRITERION_LABEL.readability}</h2>
+          <p>{READABILITY.question}</p>
+        </div>
+      </header>
+      <div class="criterion-body">
+        <figure class="compare" aria-label="The same count, written two ways">
+          <div class="snippet harder">
+            <span class="snippet-tag">Harder</span>
+            <pre><code>{`const m = new Map();
+for (const a of l)
+  m.set(a, (m.get(a) ?? 0) + 1);`}</code></pre>
+          </div>
+          <div class="snippet easier">
+            <span class="snippet-tag">Easier</span>
+            <pre><code>{`const countById = new Map();
+for (const id of ids)
+  countById.set(id, (countById.get(id) ?? 0) + 1);`}</code></pre>
+          </div>
+          <figcaption>Same code, same speed: only the names changed.</figcaption>
+        </figure>
+        <Ladder steps={READABILITY.scale} />
+      </div>
+      <RuleRows counts={READABILITY.counts} ignored={READABILITY.doesNotCount} />
+    </section>
+
+    <!-- Performance -->
+    <section class="card criterion" id="performance" aria-labelledby="h-performance">
+      <header class="criterion-head">
+        <span class="badge big"><RubricIcon name="performance" size={24} /></span>
+        <div>
+          <h2 id="h-performance">{CRITERION_LABEL.performance}</h2>
+          <p>{PERFORMANCE.question}</p>
+        </div>
+      </header>
+
+      <figure class="stairs" aria-label="Note by time against the reference">
+        <ol class="stair-chart">
+          {
+            PERFORMANCE.scale.map((s) => (
+              <li title={`${s.label} the reference's time → ${s.score}`}>
+                <span class="stair-note">{s.score}</span>
+                <span class="stair-bar" style={`height: ${pct(s.level)}`} />
+                <span class="stair-ratio">{s.label}</span>
+              </li>
+            ))
+          }
+        </ol>
+        <figcaption>Times slower than the reference. <strong>Each doubling costs a point.</strong></figcaption>
+      </figure>
+
+      <figure class="lower" aria-label={`Example: ${realRatio}× on the real input gives ${realNote}, ${scaledRatio}× on a 10× input gives ${scaledNote}: the note is ${Math.min(realNote, scaledNote)}`}>
+        <div class="measure">
+          <span class="measure-what">Real input</span>
+          <span class="measure-ratio">{realRatio}×</span>
+          <span class="measure-note">{realNote}</span>
+        </div>
+        <div class="measure worse">
+          <span class="measure-what">10× input</span>
+          <span class="measure-ratio">{scaledRatio}×</span>
+          <span class="measure-note">{scaledNote}</span>
+        </div>
+        <span class="arrow" aria-hidden="true">→</span>
+        <div class="result small">
+          <span class="result-value">{Math.min(realNote, scaledNote)}</span>
+          <span class="result-label">the lower one</span>
+        </div>
+        <figcaption>Fast now but slow at scale still loses points.</figcaption>
+      </figure>
+      <RuleRows counts={PERFORMANCE.counts} ignored={PERFORMANCE.doesNotCount} />
+    </section>
+
+    <!-- Idiomatic -->
+    <section class="card criterion" id="idiomatic" aria-labelledby="h-idiomatic">
+      <header class="criterion-head">
+        <span class="badge big"><RubricIcon name="idiomatic" size={24} /></span>
+        <div>
+          <h2 id="h-idiomatic">{CRITERION_LABEL.idiomatic}</h2>
+          <p>{IDIOMATIC.question}</p>
+        </div>
+      </header>
+
+      <figure class="countdown" aria-label="Start at 10 and lose one point per different habit">
+        <span class="count-step">10</span>
+        {
+          countdown.map((habit, i) => (
+            <>
+              <span class="count-hit">
+                <code>{habit}</code>
+                <small>−1</small>
+              </span>
+              <span class="count-step">{10 - i - 1}</span>
+            </>
+          ))
+        }
+        <figcaption><code>var</code> written five times still costs one point.</figcaption>
+      </figure>
+
+      <div class="habits">
+        {
+          Object.entries(HABITS).map(([language, habits]) => (
+            <div class="habit-group">
+              <span class="pile-title">{language}</span>
+              <ul class="chips">
+                {habits.map((r) => (
+                  <li>
+                    <Chip rule={r} kind="code" />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))
+        }
+      </div>
+      <RuleRows ignored={IDIOMATIC.doesNotCount} />
+    </section>
+
+    <p class="hint">Hover or focus any chip to read the full rule.</p>
+  </div>
+</Layout>
+
+<style>
+  .rubric {
+    max-width: 60rem;
+    margin: 0 auto;
+    padding: 28px 24px 48px;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+
+  h1 {
+    margin: 0 0 6px;
+    font-family: var(--font-display);
+    font-size: 28px;
+    line-height: 1.2;
+  }
+
+  h2 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 20px;
+  }
+
+  .intro p {
+    margin: 0;
+    color: var(--muted);
+  }
+
+  .section-title {
+    margin-bottom: 12px;
+  }
+
+  .card {
+    margin: 0;
+    padding: 20px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+
+  .badge {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: var(--ink-tint);
+    color: var(--accent);
+  }
+
+  .badge.big {
+    width: 44px;
+    height: 44px;
+  }
+
+  .hint {
+    margin: 0;
+    text-align: center;
+    font-size: 13px;
+    color: var(--faint);
+  }
+
+  /* --- the formula ------------------------------------------------------ */
+
+  .formula {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 16px 20px;
+  }
+
+  .notes {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .note-tile {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    grid-template-areas: "icon value" "name name" "meter meter";
+    align-items: center;
+    gap: 6px;
+    padding: 12px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-alt);
+  }
+
+  .note-icon {
+    grid-area: icon;
+    color: var(--accent);
+    display: flex;
+  }
+
+  .note-value {
+    grid-area: value;
+    justify-self: end;
+    font-family: var(--font-display);
+    font-size: 24px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .note-name {
+    grid-area: name;
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  .meter {
+    grid-area: meter;
+    height: 6px;
+    border-radius: 3px;
+    background: var(--track);
+    overflow: hidden;
+  }
+
+  .meter span {
+    display: block;
+    height: 100%;
+    border-radius: 3px;
+    background: var(--accent);
+  }
+
+  .equals,
+  .arrow {
+    font-family: var(--font-display);
+    font-size: 28px;
+    color: var(--faint);
+  }
+
+  .result {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 12px 18px;
+    border-radius: var(--radius-sm);
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  .result-value {
+    font-family: var(--font-display);
+    font-size: 36px;
+    font-weight: 700;
+    line-height: 1;
+  }
+
+  .result-label {
+    font-size: 12px;
+    opacity: 0.85;
+  }
+
+  .result.small .result-value {
+    font-size: 28px;
+  }
+
+  .ties {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  .ties-label {
+    margin-right: 4px;
+  }
+
+  .tie {
+    padding: 2px 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    color: var(--text);
+  }
+
+  .then {
+    color: var(--faint);
+  }
+
+  /* --- ground rules ----------------------------------------------------- */
+
+  .principles {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+    gap: 10px;
+  }
+
+  .principles li {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    padding: 12px 14px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+
+  .principles strong {
+    font-family: var(--font-display);
+    font-size: 15px;
+  }
+
+  .principles p {
+    margin: 2px 0 0;
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  /* --- criteria --------------------------------------------------------- */
+
+  .criterion {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    scroll-margin-top: 16px;
+  }
+
+  .criterion-head {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+  }
+
+  .criterion-head p {
+    margin: 2px 0 0;
+    color: var(--muted);
+  }
+
+  .criterion-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+    gap: 18px;
+    align-items: start;
+  }
+
+  figure {
+    margin: 0;
+  }
+
+  figcaption {
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  .pile-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .chips {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  /* Correctness: what goes through, what never does */
+  .sieve {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+
+  .pile {
+    padding: 12px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-alt);
+  }
+
+  .pile.yes .pile-title {
+    color: var(--accent);
+  }
+
+  /* Readability: the same lines, named two ways */
+  .compare {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .snippet {
+    position: relative;
+    padding: 10px 12px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-alt);
+    border-left: 3px solid var(--border-strong);
+  }
+
+  .snippet.easier {
+    border-left-color: var(--accent);
+  }
+
+  .snippet pre {
+    margin: 0;
+    padding-top: 14px;
+    overflow-x: auto;
+    font-family: var(--font-mono);
+    font-variant-ligatures: none;
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+
+  .snippet-tag {
+    position: absolute;
+    top: 8px;
+    right: 10px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--faint);
+  }
+
+  .snippet.easier .snippet-tag {
+    color: var(--accent);
+  }
+
+  /* Performance: the staircase */
+  .stairs {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .stair-chart {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+    gap: 6px;
+    height: 190px;
+  }
+
+  .stair-chart li {
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    align-items: end;
+    justify-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .stair-note {
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .stair-bar {
+    align-self: end;
+    width: 100%;
+    max-width: 44px;
+    border-radius: 4px 4px 0 0;
+    background: var(--accent);
+    transition: opacity 0.12s;
+  }
+
+  .stair-chart:hover .stair-bar {
+    opacity: 0.35;
+  }
+
+  .stair-chart li:hover .stair-bar {
+    opacity: 1;
+  }
+
+  .stair-ratio {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  /* Performance: the lower of the two measures */
+  .lower {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .measure {
+    display: grid;
+    grid-template-columns: auto auto;
+    grid-template-areas: "what what" "ratio note";
+    align-items: baseline;
+    gap: 2px 14px;
+    padding: 10px 14px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-alt);
+  }
+
+  .measure.worse {
+    box-shadow: inset 0 0 0 2px var(--accent);
+  }
+
+  .measure-what {
+    grid-area: what;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .measure-ratio {
+    grid-area: ratio;
+    font-family: var(--font-mono);
+    font-size: 18px;
+  }
+
+  .measure-note {
+    grid-area: note;
+    font-family: var(--font-display);
+    font-size: 22px;
+    font-weight: 700;
+  }
+
+  .measure-note::before {
+    content: "→ ";
+    color: var(--faint);
+    font-weight: 400;
+  }
+
+  .lower figcaption {
+    flex-basis: 100%;
+  }
+
+  /* Idiomatic: the countdown */
+  .countdown {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .count-step {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: var(--ink-tint);
+    color: var(--accent);
+    font-family: var(--font-display);
+    font-size: 18px;
+    font-weight: 700;
+  }
+
+  .count-hit {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    line-height: 1.2;
+  }
+
+  .count-hit code {
+    font-family: var(--font-mono);
+    font-variant-ligatures: none;
+    font-size: 13px;
+    padding: 2px 6px;
+    border-radius: 6px;
+    background: var(--surface-alt);
+  }
+
+  .count-hit small {
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .countdown figcaption {
+    flex-basis: 100%;
+  }
+
+  .countdown figcaption code {
+    font-family: var(--font-mono);
+  }
+
+  .habits {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+
+  .habit-group {
+    padding: 12px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-alt);
+  }
+
+  @media (max-width: 760px) {
+    .rubric {
+      padding: 20px 16px 32px;
+    }
+
+    .formula {
+      grid-template-columns: 1fr;
+      justify-items: stretch;
+    }
+
+    .notes {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .equals {
+      display: none;
+    }
+
+    .criterion-body,
+    .sieve,
+    .habits {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    /* Ten columns on a phone: the ratios turn on their side to fit. */
+    .stair-chart {
+      gap: 3px;
+      height: 230px;
+    }
+
+    .stair-chart li {
+      grid-template-rows: auto 1fr 3.6em;
+    }
+
+    .stair-ratio {
+      align-self: start;
+      writing-mode: vertical-rl;
+      transform: rotate(180deg);
+      font-size: 11px;
+    }
+  }
+</style>

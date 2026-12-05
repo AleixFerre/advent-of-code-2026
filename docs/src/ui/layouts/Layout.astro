@@ -7,7 +7,7 @@ import { catalog } from "../../container";
 import { YEAR } from "../../domain/calendar";
 import DaySelector from "../components/DaySelector.astro";
 import ThemeSwitch from "../components/ThemeSwitch.astro";
-import { rankingUrl, url } from "../routes";
+import { rankingUrl, rubricUrl, url } from "../routes";
 
 interface Props {
   title?: string;
@@ -18,8 +18,8 @@ interface Props {
   image?: string;
   /** What the preview image shows, for screen readers. */
   imageAlt?: string;
-  /** Header tab of the page: the puzzles (home and days) or the general ranking. */
-  section?: "puzzles" | "ranking";
+  /** Header tab of the page: the puzzles (home and days), the general ranking or the rubric. */
+  section?: "puzzles" | "ranking" | "rubric";
   /** The day list on the left. Off for pages that aren't about one day. */
   sidebar?: boolean;
 }
@@ -28,6 +28,7 @@ const { title, description, currentDay, image, imageAlt, section = "puzzles", si
 const tabs = [
   { id: "puzzles", label: "Puzzles", href: url() },
   { id: "ranking", label: "Ranking", href: rankingUrl() },
+  { id: "rubric", label: "Rubric", href: rubricUrl() },
 ] as const;
 const siteTitle = `Animated Advent of Code ${YEAR}`;
 const pageTitle = title ? `${title} · ${siteTitle}` : siteTitle;

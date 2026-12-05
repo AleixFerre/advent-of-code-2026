@@ -1,0 +1,51 @@
+---
+/**
+ * Line icons for the Rubric page, drawn on a 24×24 grid in the current text
+ * colour. Decorative: the label next to each one says the same thing.
+ */
+import type { Criterion } from "../../../domain/review";
+import type { PrincipleIcon } from "../../../domain/rubric";
+
+export type RubricIconName = PrincipleIcon | Criterion | "check" | "cross";
+
+interface Props {
+  name: RubricIconName;
+  size?: number;
+}
+
+const { name, size = 20 } = Astro.props;
+
+const PATHS: Record<RubricIconName, string[]> = {
+  // Ground rules
+  balance: ["M12 4v16", "M7 20h10", "M5 8h14", "M5 8l-3 6a3 3 0 0 0 6 0z", "M19 8l-3 6a3 3 0 0 0 6 0z"],
+  file: ["M6 3h8l4 4v14H6z", "M14 3v4h4", "M10 12l-2 2 2 2", "M14 12l2 2-2 2"],
+  inbox: ["M4 13l2.5-7h11l2.5 7v6H4z", "M4 13h5l1 2h4l1-2h5"],
+  receipt: ["M6 3h12v18l-3-2-3 2-3-2-3 2z", "M9 8h6", "M9 12h6", "M9 16h3"],
+  one: ["M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z", "M10 9l2-1.5V16", "M10 16h4"],
+  layers: ["M12 4l8 4-8 4-8-4z", "M4 12l8 4 8-4", "M4 16l8 4 8-4"],
+  // Criteria
+  correctness: ["M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z", "M8 12l3 3 5-6"],
+  readability: ["M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z", "M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6z"],
+  performance: ["M4 17a8 8 0 1 1 16 0", "M12 17l4-6", "M8 9.5l.5.8", "M12 8v1", "M16 9.5l-.5.8"],
+  idiomatic: ["M8 7l-5 5 5 5", "M16 7l5 5-5 5", "M14 4l-4 16"],
+  // Marks
+  check: ["M5 12l4 4 10-10"],
+  cross: ["M6 6l12 12", "M18 6L6 18"],
+};
+const paths = PATHS[name];
+---
+
+<svg
+  class="rubric-icon"
+  width={size}
+  height={size}
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.8"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+  aria-hidden="true"
+>
+  {paths.map((d) => <path d={d} />)}
+</svg>

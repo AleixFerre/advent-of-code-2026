@@ -1,6 +1,21 @@
 # Reviews
 
-A day's reviews live in `docs/src/days/day-XX/review.ts`. They feed the code panel's **Review** tab, every part's ranking, the trophies and every chart on the ranking page. **Read the existing days' `review.ts` first:** a new review must be scored on the same scale and written in the same voice.
+A day's reviews live in `docs/src/days/day-XX/review.ts`. They feed the code panel's **Review** tab, every part's ranking, the trophies and every chart on the ranking page.
+
+**The rubric is [`docs/src/domain/rubric.ts`](../../../../docs/src/domain/rubric.ts).** It is the single source: the site's Rubric page (`/rubric/`) shows it to the whole team, and every score must follow it. Read it before scoring. It says, for each criterion, the scale, what counts and what never counts. If a rule has to change, change it in `rubric.ts` (the page follows), tell the user, and rescore **every** day with it. Never score one day by a rule the others weren't scored by.
+
+## Why this is strict
+
+The first reviews rated the same member first and the same member last on every part. A re-check found the cause was the reviewer, not the code:
+
+- deductions for inputs the puzzle never gives (a trailing newline, CRLF), which the Java standard library absorbs for free;
+- a solution that never computed the answer still scored 9 on correctness;
+- the same habit costing one member points and not another (copying the grid into char arrays, silently skipping bad input);
+- performance notes that contradicted the measured times;
+- doc comments and long names rewarded for being there;
+- a calibration table that told every new day to match the old, biased scores.
+
+The rules below exist so this can't happen again. Follow them **always**, on every day, every part and every member, including when only one solution changes.
 
 ## Format
 
@@ -10,105 +25,80 @@ import { defineReview } from "../../domain/review";
 export default defineReview({
   1: {
     problem: "The puzzle in our own words, without the story: what the input is and what to compute.",
+    scaledInput: "a 400×400 grid",
     solutions: {
       Aleix: {
         approach: "What this code does, step by step, naming its own helpers and variables.",
-        scores: { correctness: 9, readability: 8, performance: 9, idiomatic: 8 },
-        timeMs: 0.43,
+        scores: { correctness: 10, readability: 8, performance: 10, idiomatic: 7 },
+        timeMs: 0.44,
+        scaledMs: 1.8,
         pros: ["…"],
         cons: ["…"],
       },
       Arnau: { … },
-      Joel: { language: "java", approach: "…", scores: { … }, timeMs: 0.99, pros: [], cons: [] },
-      Reference: { … , cons: [] },
+      Joel: { language: "java", approach: "…", scores: { … }, timeMs: 0.44, scaledMs: 1.5, pros: [], cons: [] },
+      Reference: { … , timeMs: 0.5, scaledMs: 2.1, cons: [] },
     },
   },
-  2: { problem: "Same input, but now …", solutions: { … } },
+  2: { problem: "Same input, but now …", scaledInput: "…", solutions: { … } },
 });
 ```
 
 - **Keys** are the authors' first names as in `TEAM`, plus `Reference`.
-- **`language: "java"`** marks a solution judged as Java. "Idiomatic" then means idiomatic Java, and the speed chart labels it as such.
-- **`timeMs`** is the median on the **real input**, from `scripts/bench.ts` or (for Java) `scripts/JavaBench.java` after a JIT warm-up. Round it like the existing days: 0.43, 1.8, 9.8, 67, 481.
+- **`language: "java"`** marks a solution judged as Java. "Idiomatic" then means idiomatic Java.
+- **`timeMs`** is the median on the **real input**: `scripts/bench.ts` for TypeScript, `scripts/JavaBench.java` (after a JIT warm-up) for Java. Always time the code its author wrote: Joel's `.java`, never its TypeScript port.
+- **`scaledInput`** names the bigger input every solution is also timed on, and **`scaledMs`** is each solution's median on it (the reference's too). The Review tab shows both times.
 - **The overall note** is the mean of the four scores, to one decimal. Ties on the note go to the better correctness, then performance, then readability, then idiomatic score.
 - **The reference** is shown, but never ranked.
 
-## Criteria (each out of 10)
+## How to score, criterion by criterion
 
-Score each criterion on its own, and use the whole scale. Each one compares the solution with the others for the same part and with the reference.
+Score each criterion on its own, by the rule in `rubric.ts`, never by feel and never to keep a ranking you expect.
 
-### Correctness: does it give the right answer, and on what?
+### Correctness
 
-- **10:** right on the real input, the example and every edge case tried (trailing newline, CRLF, generated seeds, the puzzle's corner cases).
-- **9:** right on everything realistic, but relies on an assumption that could break (strings as IDs, a missing guard) or crashes on input that can't happen.
-- **7–8:** right on the real input, but wrong on one realistic variant: a trailing newline adds a value, or a missing colour gives 0.
-- **6:** right on the real input only by luck of its shape: the example or a common variant gives a wrong answer or `NaN`.
-- **≤ 5:** wrong on the real input, or on most variants.
+Run every solution (Java as Java) on the real input, the puzzle's examples, several generated seeds and the corner cases **the statement allows** (a missing colour or value, ties, grid edges, a puzzle-shaped input without some letter). Compare with the reference. Then read the scale off `rubric.ts`.
 
-Back each deduction with a concrete case you ran, e.g. "a trailing newline… answer 0 (checked on the example)".
+Don't run or report on what doesn't count: trailing newlines, CRLF, blank lines, characters outside the puzzle's alphabet, empty inputs, file paths. A pro for surviving those is as wrong as a con for failing them.
 
-### Readability: can a teammate follow it?
+### Readability
 
-This covers names, structure and size of functions, comments that explain *why*, line length, consistent language in comments and dead code.
+Place the code on the scale by what a teammate reading it meets: names, steps, comments on the hard part, wrong comments. Doc comments and long names count only when they say something the code doesn't. Comment language and repeating part 1 in part 2's file never count.
 
-- **10:** small named helpers, with comments on the non-obvious step.
-- **4–5:** single-letter names, deep nesting, compound conditions and no comments.
+### Performance: computed, never judged
 
-### Performance: algorithm first, then constant factors
+The note is **arithmetic**:
 
-Judge the **complexity** first, measured on the scaled-up input, and only then the time on the real input. A quadratic solution that is fast on the real input still loses points.
+1. ratio on the real input = `timeMs / reference.timeMs`;
+2. ratio on the scaled-up input = `scaledMs / reference.scaledMs`;
+3. note = `performanceNote(realRatio, scaledRatio)` from `rubric.ts`: the lower of the two steps, where up to 1.5× is a 10 and each doubling past it costs a point.
 
-| ratio to the reference on the real input | usual score | examples |
-|---|---|---|
-| ≈ 1×, same complexity | 9–10 | most day 1 and 2 solutions |
-| 1.5–2.5× (JVM start-up, extra copies) | 8–9 | Arnau D3P2 1.7× → 8, Joel D1 2.1–2.3× → 9 |
-| ~4×, more work than needed | 7 | Aleix D3P1 4× → 7 |
-| ~10×, or fine now but quadratic at scale | 6–7 | Joel D3P2 11× → 7, Joel D2P2 3× but quadratic → 6 |
-| ~80× and no pruning | 3 | Aleix D3P2 481 ms vs 5.9 ms → 3 |
+`bun test` (`docs/src/domain/rubric.test.ts`) fails if any performance note doesn't match its times. Never round a time to move a solution into another step: write the median you measured.
 
-Quote the times in the cons ("481 ms on the real input (the reference takes 5.9 ms)…", "115 ms on 50,000 letters against 2–9 ms for the others").
+### Idiomatic
 
-### Idiomatic: is it good code *in its language*?
+Start at 10 and take one point for each **different** habit from the language's list in `rubric.ts`. A habit repeated ten times costs one point. Something that is only slow is performance, not idiomatic. List each habit you charge in the cons, so the count can be checked.
 
-- **TypeScript:**
-  - `const`/`let`, not `var`;
-  - `string`, not `String`;
-  - no needless `!` or `as`;
-  - `??` and `Map` idioms;
-  - `toSorted` only when a copy is needed;
-  - no needless intermediate arrays;
-  - inference instead of noisy annotations.
-- **Java:**
-  - streams and collectors where they fit;
-  - records over hand-written `equals`/`hashCode` classes;
-  - `.toList()` (Java 16+);
-  - try-with-resources;
-  - no boxing in hot loops;
-  - narrow `catch` blocks.
+## The fairness check (before saving)
 
-## Calibration: the existing scores
+Go through this list for every part, every time:
 
-| part | Aleix | Arnau | Joel | Reference |
-|---|---|---|---|---|
-| D1P1 | C9 R8 P9 I8 = 8.5 · 0.43 ms | C8 R5 P8 I4 = 6.3 · 0.41 | C9 R9 P9 I9 = 9 · 0.99 (Java) | 10 · 0.43 |
-| D1P2 | C7 R8 P9 I8 = 8 · 0.43 | C6 R5 P8 I4 = 5.8 · 0.44 | C9 R9 P9 I9 = 9 · 0.9 | 10 · 0.42 |
-| D2P1 | C9 R9 P9 I8 = 8.8 · 0.22 | C6 R5 P8 I4 = 5.8 · 0.28 | C10 R8 P10 I7 = 8.8 · 0.41 | 10 · 0.22 |
-| D2P2 | C6 R7 P9 I7 = 7.3 · 0.26 | C7 R4 P10 I5 = 6.5 · 0.22 | C9 R7 P6 I6 = 7 · 0.67 | 10 · 0.22 |
-| D3P1 | C10 R9 P7 I8 = 8.5 · 1.8 | C10 R6 P8 I5 = 7.3 · 0.67 | C10 R8 P9 I8 = 8.8 · 0.9 | 10 · 0.45 |
-| D3P2 | C10 R8 P3 I8 = 7.3 · 481 | C10 R4 P8 I5 = 6.8 · 9.8 | C9 R9 P7 I7 = 8 · 67 | 10 · 5.9 |
-
-If you score a new day differently from these, it must be because the code is different, not because the bar moved. If the bar really has to move, say so to the user and adjust the old days too.
+- **Same habit, same cost:** if two solutions share a weakness (a copy of the grid, an unexplained formula, silent handling of bad input), they lose the same points for it, under the same criterion.
+- **Same algorithm, same correctness and readability yardstick:** two solutions with the same loops differ only by what is actually different in their code.
+- **Every number has a source:** each deduction points to a case you ran, a measured time or a line of code. No con without a cost, and no cost without a con.
+- **No pattern by default:** look at who came first and last on each part of the day. If it's the same order as the previous days, re-read the two extremes' reviews looking for a rule applied to one and not the other. It's fine if the order holds, but only after that check.
+- **No owner bias:** the repo owner's solutions get no benefit of the doubt.
 
 ## Writing `problem`, `approach`, pros and cons
 
 - **`problem`:** one or two sentences in plain words, without the story. Part 2 says only what changes ("Same list, but now…").
 - **`approach`:** what *this* code does, in its own terms (`cheatmap`, `charAtMaxDistanceAtRanking`, `Map.groupBy`), in the order it does it. It must describe the same algorithm the visualization replays.
-- **Pros (2–4) and cons (2–5):** each is one short, concrete line about this code, with evidence where there is any:
-  - **a number:** "1.8 ms, 4× the reference's 0.45 ms";
-  - **a case you ran:** "Right on every random program tested, including ones without red";
-  - **a precise construct:** "`?.[0]!` asks for undefined and then asserts it away: fewer than three IDs gives NaN silently".
+- **Pros (2–4) and cons (1–5):** each is one short, concrete line about this code, with evidence where there is any:
+  - **a number:** "1.7 ms, 3.3× the reference's 0.52 ms";
+  - **a case you ran:** "Right on every program tested, including ones without red (oygbvvbo gives 43)";
+  - **a precise construct:** "`if (!current) … else …` takes four lines where `(get(num) ?? 0) + 1` takes one".
 
-  Say what breaks and when, plus the simpler alternative when there is one ("`(get(num) ?? 0) + 1` takes one line"). Avoid generic praise ("clean code") and padding.
+  Say what breaks and when, plus the simpler alternative when there is one. Avoid generic praise ("clean code") and padding. Never write a pro or con about something the rubric says doesn't count.
 - **Repeats in part 2:** a part 2 that repeats part 1's habits can say "Same … as part 1" instead of restating them.
 - **Honesty both ways:**
   - give credit for real insight ("Real insight: once on a colour, every move is a full turn");
@@ -119,10 +109,7 @@ If you score a new day differently from these, it must be because the code is di
 It sets the bar, so it should earn 10s on its own merits:
 
 - **The header:** `// Reference solution` as the first line, then `export async function dayN_reference()` (or `dayN_2_reference`). It reads `'day-N/input.txt'` and `console.log`s the answer. Each part goes in its own self-contained file.
-- **Robust parsing:**
-  - `split(/\r?\n/)`, or tokens with `/\S+/g`;
-  - blank lines, CRLF and a trailing newline can't change the answer;
-  - unexpected characters throw an error that names them (`throw new Error(...)`), never a silent `NaN`.
+- **Robust parsing:** it may tolerate blank lines or CRLF and throw on unexpected characters, but that earns it nothing: those inputs don't count for anyone.
 - **The best algorithm you can find:** it should be the fastest solution on the real input and at scale. If a teammate's solution is faster, improve the reference until it isn't, or score it honestly.
 - **Readable:** small named helpers with doc comments, and a block comment explaining the key insight. Plain idiomatic TypeScript: `const`, no `var`, no needless `!`.
 - **Its own review:** all 10s with `cons: []` only when it earns them. Otherwise score it like any other solution.

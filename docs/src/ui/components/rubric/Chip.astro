@@ -1,0 +1,104 @@
+---
+/**
+ * One rule as a short chip; the full rule shows on hover or focus. `yes` counts,
+ * `no` never counts (struck through), `code` is a habit written as code.
+ */
+import type { Rule } from "../../../domain/rubric";
+
+interface Props {
+  rule: Rule;
+  kind: "yes" | "no" | "code";
+}
+
+const { rule, kind } = Astro.props;
+---
+
+<span class:list={["chip", kind]} tabindex="0" aria-label={`${rule.label}: ${rule.detail}`}>
+  <span class="chip-label" aria-hidden="true">{rule.label}</span>
+  <span class="chip-tip" role="tooltip" aria-hidden="true">{rule.detail}</span>
+</span>
+
+<style>
+  .chip {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 13px;
+    line-height: 1.4;
+    cursor: help;
+    outline: none;
+    transition:
+      background-color 0.12s,
+      border-color 0.12s;
+  }
+
+  .yes {
+    background: var(--ink-tint);
+    color: var(--text);
+    border: 1px solid var(--ink-soft);
+  }
+
+  .no {
+    background: transparent;
+    color: var(--muted);
+    border: 1px dashed var(--border-strong);
+  }
+
+  .no .chip-label {
+    text-decoration: line-through;
+    text-decoration-color: var(--faint);
+  }
+
+  .code {
+    font-family: var(--font-mono);
+    font-variant-ligatures: none;
+    font-size: 12.5px;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+  }
+
+  .chip:hover,
+  .chip:focus-visible {
+    border-color: var(--accent);
+  }
+
+  .chip:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .chip-tip {
+    position: absolute;
+    z-index: 5;
+    left: 50%;
+    bottom: calc(100% + 8px);
+    width: max-content;
+    max-width: 16rem;
+    padding: 7px 10px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--tip-border);
+    background: var(--tip-bg);
+    color: var(--tip-text);
+    box-shadow: var(--tip-shadow);
+    font-family: var(--font-body);
+    font-size: 12.5px;
+    line-height: 1.4;
+    text-decoration: none;
+    white-space: normal;
+    pointer-events: none;
+    opacity: 0;
+    transform: translate(-50%, 4px);
+    transition:
+      opacity 0.12s,
+      transform 0.12s;
+  }
+
+  .chip:hover .chip-tip,
+  .chip:focus-visible .chip-tip {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+</style>

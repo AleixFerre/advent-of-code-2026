@@ -37,6 +37,8 @@ export interface SolutionReview {
   scores: Record<Criterion, number>;
   /** Median run time on the real input, in milliseconds. */
   timeMs?: number;
+  /** Median run time on the part's scaled-up input (`PartReview.scaledInput`), in milliseconds. */
+  scaledMs?: number;
   pros: string[];
   cons: string[];
 }
@@ -44,6 +46,8 @@ export interface SolutionReview {
 export interface PartReview {
   /** The problem in our own words, without the story. */
   problem: string;
+  /** The bigger input every solution is also timed on, e.g. "a 400×400 grid". */
+  scaledInput?: string;
   /**
    * Keyed by the author's first name, as in `TEAM`, or `REFERENCE` for the reference
    * solution: shown with the others, never ranked.
@@ -73,7 +77,7 @@ export interface RankedSolution {
 }
 
 /** Ties on the overall note go to the more correct, then faster, then more readable solution. */
-const TIE_BREAKERS: readonly Criterion[] = ["correctness", "performance", "readability", "idiomatic"];
+export const TIE_BREAKERS: readonly Criterion[] = ["correctness", "performance", "readability", "idiomatic"];
 
 function compare(a: Omit<RankedSolution, "rank">, b: Omit<RankedSolution, "rank">): number {
   if (a.score !== b.score) return b.score - a.score;

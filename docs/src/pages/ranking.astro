@@ -10,7 +10,7 @@ import SpeedChart from "../ui/components/charts/SpeedChart.astro";
 import StrengthsChart from "../ui/components/charts/StrengthsChart.astro";
 import Place from "../ui/components/Place.astro";
 import Layout from "../ui/layouts/Layout.astro";
-import { dayUrl } from "../ui/routes";
+import { dayUrl, rubricUrl } from "../ui/routes";
 
 const parts = reviewedParts(catalog.days);
 const table = standings(parts);
@@ -29,7 +29,8 @@ const pct = (score: number) => `${Math.max(0, Math.min(10, score)) * 10}%`;
     <header class="intro">
       <h1>General ranking</h1>
       <p>
-        {`Each solution gets a score out of 10 for correctness, readability, performance and idiomatic code. The ranking averages them over ${parts.length} reviewed parts.`}
+        {`Each solution gets a score out of 10 for correctness, readability, performance and idiomatic code. The ranking averages them over ${parts.length} reviewed parts. `}
+        <a href={rubricUrl()}>How it's scored</a>
       </p>
     </header>
 

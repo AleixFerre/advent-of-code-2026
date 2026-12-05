@@ -27,6 +27,7 @@ src/
 │  ├─ input.ts                   # random input, defineGenerator
 │  ├─ link-preview.ts            # size of the link preview image and its capture
 │  ├─ random.ts                  # seeded Rng (mulberry32), seeds
+│  ├─ rubric.ts                  # how solutions are scored: what counts, what doesn't, performance steps
 │  ├─ sound.ts                   # sound names, options and timeline cues
 │  └─ visualization.ts           # contract: defineVisualization / VizContext
 ├─ application/                  # use cases + the ports they need
@@ -48,7 +49,7 @@ src/
 │  ├─ stage-controller.ts        # DOM wiring of the stage (no business rules)
 │  ├─ theme.ts                   # light / dark / system choice, saved and applied to <html>
 │  └─ routes.ts                  # base-aware URLs
-├─ pages/                        # Astro routes: index + /ranking/ + /day/[day]/[...view]/ (part, author, code|review) + /og/day/[day].png
+├─ pages/                        # Astro routes: index + /ranking/ + /rubric/ + /day/[day]/[...view]/ (part, author, code|review) + /og/day/[day].png
 └─ days/
    └─ day-XX/
       ├─ meta.ts                 # required: registers the day in the selector
