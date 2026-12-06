@@ -73,23 +73,35 @@ export function overallScore(scores: Record<Criterion, number>): number {
   return Math.round(mean * 10) / 10;
 }
 
+type Times = Pick<SolutionReview, "timeMs" | "scaledMs">;
+
 /**
- * The part's best median times, on the real input and on the scaled-up one:
- * every performance note is measured against them, the reference's included.
+ * The times of the part's fastest solution, the base every performance note is
+ * measured against, the reference's included. The fastest is the best median on
+ * the scaled-up input, ties going to the real input (the real input alone when
+ * nothing was timed at scale).
  */
-export function fastestTimes(part: PartReview): { timeMs?: number; scaledMs?: number } {
-  const solutions = Object.values(part.solutions).filter((s): s is SolutionReview => s !== undefined);
-  const best = (times: (number | undefined)[]) => {
-    const known = times.filter((t): t is number => t !== undefined);
-    return known.length ? Math.min(...known) : undefined;
-  };
-  const timeMs = best(solutions.map((s) => s.timeMs));
-  const scaledMs = best(solutions.map((s) => s.scaledMs));
-  return { ...(timeMs !== undefined ? { timeMs } : {}), ...(scaledMs !== undefined ? { scaledMs } : {}) };
+export function fastestTimes(part: PartReview): Times {
+  const timed = Object.values(part.solutions).filter((s): s is SolutionReview => s?.timeMs !== undefined);
+  const atScale = timed.filter((s) => s.scaledMs !== undefined);
+  const pool = atScale.length ? atScale : timed;
+  const best = pool.reduce<SolutionReview | undefined>(
+    (best, s) =>
+      !best || (s.scaledMs ?? 0) < (best.scaledMs ?? 0) || (s.scaledMs === best.scaledMs && s.timeMs! < best.timeMs!) ? s : best,
+    undefined,
+  );
+  if (!best) return {};
+  return { timeMs: best.timeMs, ...(atScale.length ? { scaledMs: best.scaledMs } : {}) };
 }
 
-/** The performance note a solution's times earn in its part (`performanceNote` against `fastestTimes`). */
-export function performanceIn(part: PartReview, solution: Pick<SolutionReview, "timeMs" | "scaledMs">): number | undefined {
+/** Whether a solution is the part's fastest (`fastestTimes`): it gets a 10 and the performance crown. */
+export function isFastest(part: PartReview, solution: Times): boolean {
+  const fastest = fastestTimes(part);
+  return solution.timeMs !== undefined && solution.timeMs === fastest.timeMs && solution.scaledMs === fastest.scaledMs;
+}
+
+/** The performance note a solution's times earn in its part: how many times slower than the fastest (`performanceNote`). */
+export function performanceIn(part: PartReview, solution: Times): number | undefined {
   const fastest = fastestTimes(part);
   if (solution.timeMs === undefined || fastest.timeMs === undefined) return undefined;
   const scaledRatio =
@@ -98,26 +110,30 @@ export function performanceIn(part: PartReview, solution: Pick<SolutionReview, "
 }
 
 /**
- * The criteria on which a solution beats the part's reference: a crown each.
- * The reference is graded like everyone (blind, and timed against the
- * fastest solution), so a crown is simply a higher score.
+ * A member's crowns in a part: performance when theirs is the part's fastest
+ * solution (none when the reference is), and each other criterion scored
+ * above the reference's, which is graded blind like everyone.
  */
-export function crownsOver(solution: SolutionReview, reference: SolutionReview | undefined): Criterion[] {
-  if (!reference) return [];
-  return CRITERIA.filter((c) => solution.scores[c] > reference.scores[c]);
+export function crownsOver(
+  solution: Pick<RankedSolution, "review" | "fastest">,
+  reference: SolutionReview | undefined,
+): Criterion[] {
+  return CRITERIA.filter((c) =>
+    c === "performance" ? solution.fastest : reference !== undefined && solution.review.scores[c] > reference.scores[c],
+  );
 }
 
-/** Each ranked member's crowns over the reference, by criterion, over the given parts, in team order. */
+/** Each ranked member's crowns (`crownsOver`), by criterion, over the given parts, in team order. */
 export function crownTally(parts: readonly ReviewedPart[]): { author: Author; crowns: Record<Criterion, number>; total: number }[] {
   const byAuthor = new Map<string, { author: Author; crowns: Record<Criterion, number>; total: number }>();
   for (const { ranking, reference } of parts) {
-    for (const { author, review } of ranking) {
+    for (const { author, review, fastest } of ranking) {
       const entry = byAuthor.get(author.name) ?? {
         author,
         crowns: Object.fromEntries(CRITERIA.map((c) => [c, 0])) as Record<Criterion, number>,
         total: 0,
       };
-      for (const c of crownsOver(review, reference?.review)) {
+      for (const c of crownsOver({ review, fastest }, reference?.review)) {
         entry.crowns[c]++;
         entry.total++;
       }
@@ -134,6 +150,8 @@ export interface RankedSolution {
   author: Author;
   score: number;
   review: SolutionReview;
+  /** The part's fastest solution (`isFastest`): a performance crown for a member. */
+  fastest: boolean;
 }
 
 /** Ties on the overall note go to the more correct, then faster, then more readable solution. */
@@ -155,7 +173,12 @@ function authorNamed(name: string): Author {
 function scored(part: PartReview): Omit<RankedSolution, "rank">[] {
   return Object.entries(part.solutions)
     .filter((entry): entry is [string, SolutionReview] => entry[1] !== undefined)
-    .map(([name, review]) => ({ author: authorNamed(name), score: overallScore(review.scores), review }));
+    .map(([name, review]) => ({
+      author: authorNamed(name),
+      score: overallScore(review.scores),
+      review,
+      fastest: isFastest(part, review),
+    }));
 }
 
 /** The part's reference solution, if reviewed: shown beside the ranking, not in it. */

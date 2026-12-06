@@ -63,7 +63,7 @@ const reviews = parts.flatMap(({ part, files }) => {
   const reference = referenceOf(review);
   const ranking = [
     ...(reference ? [{ ...reference, rank: undefined, crowns: [] as Criterion[] }] : []),
-    ...rankPart(review).map((solution) => ({ ...solution, crowns: crownsOver(solution.review, reference?.review) })),
+    ...rankPart(review).map((solution) => ({ ...solution, crowns: crownsOver(solution, reference?.review) })),
   ];
   const order = files.map((file) => file.author.name);
   const position = (name: string) => (order.includes(name) ? order.indexOf(name) : order.length);
@@ -73,7 +73,7 @@ const reviews = parts.flatMap(({ part, files }) => {
   return [{ part, problem: review.problem, scaledInput: review.scaledInput, approaches, ranking }];
 });
 
-// Each member's crowns over the reference so far, by criterion: every reviewed day, this one included.
+// Each member's crowns so far, by criterion: every reviewed day, this one included.
 const crowns = crownTally(reviewedParts(catalog.days));
 const crownsToday = crownTally(reviewedParts([day]));
 const todayOf = (name: string) => crownsToday.find((row) => row.author.name === name);
@@ -303,7 +303,7 @@ const todayOf = (name: string) => crownsToday.find((row) => row.author.name === 
               <span class="crown-title">
                 <Crown size={18} label="" /> Crowns
               </span>
-              <small>Beating the reference, every day so far</small>
+              <small>Fastest solution or above the reference, every day so far</small>
             </h3>
             <table>
               <thead>
@@ -393,7 +393,7 @@ const todayOf = (name: string) => crownsToday.find((row) => row.author.name === 
                         {author.name}
                         {rank === undefined && <small class="ref-note">Not ranked</small>}
                         {crowned.length > 0 && (
-                          <span class="crown-count" title={`Beats the reference on ${crowned.map((c) => CRITERION_LABEL[c].toLowerCase()).join(", ")}`}>
+                          <span class="crown-count" title={`Crowned on ${crowned.map((c) => CRITERION_LABEL[c].toLowerCase()).join(", ")}`}>
                             <Crown size={15} label="" />
                             {crowned.length > 1 && <span>×{crowned.length}</span>}
                           </span>
@@ -416,7 +416,7 @@ const todayOf = (name: string) => crownsToday.find((row) => row.author.name === 
                             {crowned.includes(c) && (
                               <Crown
                                 size={14}
-                                label={c === "performance" ? "Faster than the reference" : "Above the reference's score"}
+                                label={c === "performance" ? "The part's fastest solution" : "Above the reference's score"}
                               />
                             )}
                           </dd>

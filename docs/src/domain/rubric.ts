@@ -122,8 +122,9 @@ export const READABILITY: CriterionRubric = {
 };
 
 /**
- * Upper bounds of each performance step: up to 1.5× the part's fastest solution is a 10, and
- * from there each doubling of the time costs a point. Past the last bound it's a 1.
+ * Upper bounds of each performance step, in times slower than the part's fastest solution
+ * (the base: always a 10 and a crown). Up to 1.5× is still a 10, and from there each doubling
+ * of the time costs a point. Past the last bound it's a 1.
  */
 export const PERFORMANCE_STEPS: readonly (readonly [maxRatio: number, score: number])[] = [
   [1.5, 10],
@@ -139,13 +140,17 @@ export const PERFORMANCE_STEPS: readonly (readonly [maxRatio: number, score: num
 
 export const PERFORMANCE: CriterionRubric = {
   criterion: "performance",
-  question: "How many times slower than the fastest solution of the part is it?",
+  question: "How many times slower than the part's fastest solution is it?",
   scale: [
     ...PERFORMANCE_STEPS.map(([max, score]) => ({ score: String(score), level: score, label: `≤ ${max}×` })),
     { score: "1", level: 1, label: `> ${PERFORMANCE_STEPS.at(-1)![0]}×` },
   ],
   counts: [
-    { label: "Real input", detail: "The median time on the real input, divided by the fastest solution's, the reference included." },
+    {
+      label: "The fastest is the base",
+      detail: "The solution with the best median on the 10× input, ties going to the real input, the reference included. It always gets a 10 and a crown.",
+    },
+    { label: "Real input", detail: "Every other solution's median time on the real input, divided by the fastest's." },
     { label: "10× input", detail: "The same ratio on an input 10× bigger or more: it shows a worse complexity." },
     { label: "The lower of the two", detail: "The note is the lower of both steps." },
   ],
@@ -199,7 +204,11 @@ export const RUBRIC: readonly CriterionRubric[] = [CORRECTNESS, PERFORMANCE, REA
 
 /** When a member's solution earns a crown on a criterion (see `crownsOver` in review.ts). */
 export const CROWN_RULES: readonly Rule[] = [
-  { label: "Higher score", detail: "Any criterion scored above the reference's on the same part, all four graded blind." },
+  {
+    label: "Fastest solution",
+    detail: "The part's fastest solution gets the performance crown, on top of its 10. If the reference is the fastest, no one gets it.",
+  },
+  { label: "Higher score", detail: "Correctness, readability or idiomatic code scored above the reference's on the same part, all graded blind." },
   { label: "No free 10★", detail: "The reference is graded like everyone: performance against the fastest solution, the rest by the blind reviewer." },
 ];
 

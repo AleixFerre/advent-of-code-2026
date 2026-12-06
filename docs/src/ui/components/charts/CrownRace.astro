@@ -1,6 +1,6 @@
 ---
 /**
- * The crown race: each member's crowns over the reference, added up part
+ * The crown race: each member's crowns, added up part
  * after part, a line per member climbing as they win them. Members with the
  * same total sit side by side around it. Hovering or focusing a part lists
  * everyone's total there and the crowns won in it.
@@ -82,7 +82,7 @@ const columns = parts.map(({ day, part }, i) => {
 
 <figure class="chart" data-chart>
   <div class="plot">
-    <svg viewBox={`0 0 ${W} ${H}`} role="group" aria-label="Crowns over the reference, added up part after part">
+    <svg viewBox={`0 0 ${W} ${H}`} role="group" aria-label="Crowns, added up part after part">
       {
         ticks.map((tick) => (
           <g class="grid">

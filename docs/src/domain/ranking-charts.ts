@@ -79,14 +79,14 @@ export interface CrownSeries {
   stops: CrownStop[];
 }
 
-/** Each author's crowns over the reference, accumulated part after part. Equal totals are spread in `authors` order. */
+/** Each author's crowns (`crownsOver`), accumulated part after part. Equal totals are spread in `authors` order. */
 export function crownRace(parts: readonly ReviewedPart[], authors: readonly Author[]): CrownSeries[] {
   const totals = authors.map(() => 0);
   const series: CrownSeries[] = authors.map((author) => ({ author, stops: [] }));
   for (const { ranking, reference } of parts) {
     const won = authors.map((author) => {
       const entry = ranking.find((r) => r.author.name === author.name);
-      return entry ? crownsOver(entry.review, reference?.review) : [];
+      return entry ? crownsOver(entry, reference?.review) : [];
     });
     won.forEach((criteria, a) => (totals[a]! += criteria.length));
     authors.forEach((_, a) => {

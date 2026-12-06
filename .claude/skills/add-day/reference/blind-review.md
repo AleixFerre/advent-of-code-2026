@@ -28,10 +28,11 @@ For every letter of every part, all four criteria out of 10, each by its rule in
   - **Inferred types** means annotations on variables only. A function's declared return type never counts.
   - **Java files** are transcribed from screenshots without their import lines. Don't charge that.
 
-- **Performance.** Arithmetic, not judgement:
-  1. Take the README's ratio to the fastest letter on the real input, and on the scaled-up input.
-  2. Look each ratio up in `PERFORMANCE_STEPS`.
-  3. The note is the lower of the two.
+- **Performance.** Arithmetic, not judgement. **The fastest letter is the base** (marked in the README's times table: the best time on the scaled-up input, ties going to the real input):
+  1. The fastest letter always gets a **10**.
+  2. Every other letter: take the README's ratio to the fastest letter (how many times slower) on the real input, and on the scaled-up input.
+  3. Look each ratio up in `PERFORMANCE_STEPS`.
+  4. The note is the lower of the two.
 
   `apply-blind.ts` recomputes it and rejects a mismatch. A con about a slow step names its cause and its time in ms, without naming another letter.
 

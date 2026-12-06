@@ -1,6 +1,6 @@
 ---
 /**
- * A gold crown: a member's solution beat the reference on a criterion.
+ * A gold crown: a member's solution is the part's fastest, or beat the reference on a criterion.
  * Labelled by default; pass `label=""` when the text beside it already says it.
  */
 interface Props {
@@ -10,7 +10,7 @@ interface Props {
   label?: string;
 }
 
-const { size = 16, label = "Beats the reference" } = Astro.props;
+const { size = 16, label = "Crown" } = Astro.props;
 ---
 
 <svg

@@ -25,7 +25,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { REFERENCE, TEAM } from "../../../../docs/src/domain/author";
 import { createRng } from "../../../../docs/src/domain/random";
-import type { DayReview } from "../../../../docs/src/domain/review";
+import { fastestTimes, isFastest, type DayReview } from "../../../../docs/src/domain/review";
 
 const args = process.argv.slice(2);
 const flag = (name: string) => {
@@ -197,14 +197,12 @@ for (const part of ["1", "2"]) {
     readme += `| ${input.name} | ${answers.join(" | ")} |\n`;
   }
   if (partReview) {
-    // Performance is graded against the fastest letter on each input: no solution is the yardstick by default.
+    // Performance is graded against one letter, the part's fastest (`fastestTimes`): best on the
+    // scaled-up input, ties going to the real input. It gets a 10; every other letter is times slower.
     const timed = inPart.map((entry) => ({ entry, solution: partReview.solutions[key[entry.letter]!] }));
-    const fastest = (pick: (s: { timeMs?: number; scaledMs?: number }) => number | undefined) =>
-      Math.min(...timed.map(({ solution }) => (solution ? pick(solution) : undefined)).filter((t): t is number => t !== undefined));
-    const bestReal = fastest((s) => s.timeMs);
-    const bestScaled = fastest((s) => s.scaledMs);
-    const cell = (ms: number | undefined, best: number) =>
-      ms === undefined ? "?" : `${ms} ms (${Number.isFinite(best) ? (ms / best).toFixed(2) : "?"}× the fastest)`;
+    const base = fastestTimes(partReview);
+    const cell = (ms: number | undefined, best: number | undefined) =>
+      ms === undefined ? "?" : `${ms} ms (${best ? (ms / best).toFixed(2) : "?"}× the fastest)`;
     readme += `
 ### Measured times (median; Java timed as Java on a warmed-up JVM, TypeScript on Bun)
 
@@ -214,7 +212,8 @@ for (const part of ["1", "2"]) {
 `;
     for (const { entry, solution } of timed) {
       if (!solution) continue;
-      readme += `| ${entry.letter} (${entry.language}) | ${cell(solution.timeMs, bestReal)} |${partReview.scaledInput ? ` ${cell(solution.scaledMs, bestScaled)} |` : ""}
+      const tag = isFastest(partReview, solution) ? " **the fastest: the base**" : "";
+      readme += `| ${entry.letter} (${entry.language})${tag} | ${cell(solution.timeMs, base.timeMs)} |${partReview.scaledInput ? ` ${cell(solution.scaledMs, base.scaledMs)} |` : ""}
 `;
     }
   }

@@ -12,7 +12,7 @@ Two things are **blind**, always:
 - **The reference** is written by a fresh agent from the statement alone, before it can see anyone's code.
 - **The review** is done by another fresh agent that sees every file under a letter, the reference's included.
 
-The note weighs the criteria **4 × correctness + 3 × performance + 2 × readability + 1 × idiomatic** (`WEIGHTS` in `review.ts`). A member who beats the reference on a criterion gets a **crown** for it. The rankings are computed from the reviews. Everything below serves one bar: on the same input, a viewer can see how each proposal differs from the others: its loops, order, checks, data structures, names, bugs and speed.
+The note weighs the criteria **4 × correctness + 3 × performance + 2 × readability + 1 × idiomatic** (`WEIGHTS` in `review.ts`). The part's **fastest solution** is the base of every performance note: it always gets a 10 and, if a member wrote it, a **crown**. A member who beats the reference on any other criterion gets a crown for it too. The rankings are computed from the reviews. Everything below serves one bar: on the same input, a viewer can see how each proposal differs from the others: its loops, order, checks, data structures, names, bugs and speed.
 
 Work through the steps in order. Read:
 
@@ -167,7 +167,7 @@ Then build a **scaled-up input** in the scratchpad (10× the real one or more, s
    - the answers the site accepted on the real input and the examples' answers.
 
    Never name an author, and never say which letter is the reference.
-2. **What it grades:** all four criteria for every letter, the reference included, with pros and cons. Performance comes from the README's ratios to the fastest letter. It writes `<out>/review.json`.
+2. **What it grades:** all four criteria for every letter, the reference included, with pros and cons. Performance comes from the README's ratios to the fastest letter, the one marked as the base: it gets a 10, and every other letter is graded by how many times slower it is. It writes `<out>/review.json`.
 3. **Check its work, but don't regrade it.** Read the review against the rubric and [the fairness check](reference/reviews.md#the-fairness-check-before-saving):
    - Look for the same habit charged differently, a deduction without a con, or a rule misread.
    - Send each problem back to **the same agent** (SendMessage) with the rule it missed, and let it rescore. Never change its scores yourself: you know who wrote what.
@@ -178,7 +178,7 @@ Then build a **scaled-up input** in the scratchpad (10× the real one or more, s
    bun .claude/skills/add-day/scripts/apply-blind.ts N --from <scratchpad>/blind-dayN
    ```
 
-   It maps the letters back to names and takes the blind scores, pros and cons. It recomputes performance from the times against the part's fastest solution (`performanceIn`), the reference included, and stops if the reviewer's note differs. It keeps `problem`, `scaledInput`, times and an existing `approach`.
+   It maps the letters back to names and takes the blind scores, pros and cons. It recomputes performance from the times against the part's fastest solution (`performanceIn`, the base from `fastestTimes`), the reference included, and stops if the reviewer's note differs. It keeps `problem`, `scaledInput`, times and an existing `approach`.
 5. **The approach.** Write or adjust each `approach` so it describes the algorithm the visualization replays (step 9). It's descriptive, never graded.
 6. **Test.** Run `cd docs && bun test`.
 
@@ -197,7 +197,7 @@ Nothing on the rankings is written by hand. All of it is computed from the `revi
 - **The every-part matrix.**
 - **The trophies on the code authors** and **the day preview on the home page**, which plays each part winner's solution.
 - **The crowns** in each day's Review tab:
-  - a crown on each criterion where a member's score beats the reference's (`crownsOver`). The reference gets no free 10s: it is graded blind, and its performance is timed against the part's fastest solution like everyone's;
+  - the performance crown for the part's fastest solution (`isFastest`), none when that's the reference, and a crown on each other criterion where a member's score beats the reference's (`crownsOver`). The reference gets no free 10s: it is graded blind, and its performance is timed against the part's fastest solution like everyone's;
   - the table of every member's crowns, by criterion, over every reviewed day (`crownTally`).
 
 So "updating the rankings" means:

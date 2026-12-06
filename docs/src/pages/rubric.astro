@@ -87,7 +87,10 @@ const pct = (level: number) => `${level * 10}%`;
     <!-- Crowns -->
     <section class="card crowns" aria-labelledby="crowns">
       <h2 id="crowns" class="crowns-title"><Crown size={22} label="" /> Crowns</h2>
-      <p>The reference is reviewed blind with everyone else. Beat it on a criterion and you get a crown for it, shown in each day's Review tab.</p>
+      <p>
+        The fastest solution of a part gets the performance crown. On the other criteria, the reference is reviewed blind with everyone else: beat it
+        and you get a crown for it. Crowns are shown in each day's Review tab.
+      </p>
       <ul class="crown-rules">
         {
           CROWN_RULES.map((rule) => (
@@ -154,7 +157,12 @@ const pct = (level: number) => `${level * 10}%`;
       </header>
 
       <figure class="stairs" aria-label="Note by time against the fastest solution">
-        <ol class="stair-chart">
+        <ol class="stair-chart" style={`--columns: ${PERFORMANCE.scale.length + 1}`}>
+          <li class="fastest" title="The fastest solution → 10 and a crown">
+            <span class="stair-note">10</span>
+            <span class="stair-bar" style="height: 100%"><Crown size={18} label="" /></span>
+            <span class="stair-ratio">fastest</span>
+          </li>
           {
             PERFORMANCE.scale.map((s) => (
               <li title={`${s.label} the fastest solution's time → ${s.score}`}>
@@ -165,7 +173,10 @@ const pct = (level: number) => `${level * 10}%`;
             ))
           }
         </ol>
-        <figcaption>Times slower than the part's fastest solution, the reference included. <strong>Each doubling costs a point.</strong></figcaption>
+        <figcaption>
+          <strong>The fastest solution is the base:</strong> the best time on the 10× input, the reference included, ties going to the real input. It
+          always gets a 10 and a crown. Every other solution is graded by how many times slower it is, on both inputs. <strong>Each doubling costs a point.</strong>
+        </figcaption>
       </figure>
 
       <figure class="lower" aria-label={`Example: ${realRatio}× on the real input gives ${realNote}, ${scaledRatio}× on a 10× input gives ${scaledNote}: the note is ${Math.min(realNote, scaledNote)}`}>
@@ -653,7 +664,7 @@ for (const id of ids)
     padding: 0;
     list-style: none;
     display: grid;
-    grid-template-columns: repeat(10, minmax(0, 1fr));
+    grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
     gap: 6px;
     height: 190px;
   }
@@ -680,6 +691,19 @@ for (const id of ids)
     border-radius: 4px 4px 0 0;
     background: var(--accent);
     transition: opacity 0.12s;
+  }
+
+  .fastest .stair-bar {
+    display: grid;
+    justify-items: center;
+    align-content: start;
+    padding-top: 6px;
+  }
+
+  .fastest .stair-ratio {
+    font-family: inherit;
+    font-weight: 600;
+    color: var(--text);
   }
 
   .stair-chart:hover .stair-bar {
@@ -835,7 +859,7 @@ for (const id of ids)
       grid-template-columns: minmax(0, 1fr);
     }
 
-    /* Ten columns on a phone: the ratios turn on their side to fit. */
+    /* Eleven columns on a phone: the ratios turn on their side to fit. */
     .stair-chart {
       gap: 3px;
       height: 230px;

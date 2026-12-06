@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { crownsOver, crownTally, fastestTimes, formatTime, performanceIn, overallScore, rankPart, referenceOf, reviewedParts, standings, type SolutionReview } from "./review";
+import { crownsOver, crownTally, fastestTimes, formatTime, isFastest, performanceIn, overallScore, rankPart, referenceOf, reviewedParts, standings, type SolutionReview } from "./review";
 
 const solution = (correctness: number, readability: number, performance: number, idiomatic: number): SolutionReview => ({
   approach: "",
@@ -98,11 +98,25 @@ describe("performance against the part's fastest solution", () => {
   });
   const part = { problem: "", solutions: { Reference: timed(2, 20), Joel: timed(1, 10), Arnau: timed(4, 400) } };
 
-  test("the yardstick is the fastest time on each input, whoever ran it", () => {
+  test("the base is one solution, whoever wrote it: the fastest on the scaled-up input", () => {
     expect(fastestTimes(part)).toEqual({ timeMs: 1, scaledMs: 10 });
+    const split = { problem: "", solutions: { Aleix: timed(1, 12), Joel: timed(1.2, 10) } };
+    expect(fastestTimes(split)).toEqual({ timeMs: 1.2, scaledMs: 10 });
+    expect(isFastest(split, split.solutions.Joel)).toBe(true);
+    expect(isFastest(split, split.solutions.Aleix)).toBe(false);
   });
 
-  test("the reference gets no free 10: it is timed like everyone", () => {
+  test("a tie on the scaled-up input goes to the real input", () => {
+    const tie = { problem: "", solutions: { Aleix: timed(2, 10), Joel: timed(1, 10) } };
+    expect(fastestTimes(tie)).toEqual({ timeMs: 1, scaledMs: 10 });
+  });
+
+  test("the real input alone when nothing was timed at scale", () => {
+    const real = { problem: "", solutions: { Aleix: timed(2), Joel: timed(1) } };
+    expect(fastestTimes(real)).toEqual({ timeMs: 1 });
+  });
+
+  test("the fastest gets a 10; the rest are graded by times slower, the reference included", () => {
     expect(performanceIn(part, part.solutions.Joel)).toBe(10);
     expect(performanceIn(part, part.solutions.Reference)).toBe(9);
     expect(performanceIn(part, part.solutions.Arnau)).toBe(5);
@@ -111,15 +125,30 @@ describe("performance against the part's fastest solution", () => {
 
 describe("crowns", () => {
   const reference = solution(10, 8, 9, 9);
+  const entry = (review: SolutionReview, fastest = false) => ({ review, fastest });
 
-  test("one for each criterion scored above the reference, performance included", () => {
-    expect(crownsOver(solution(10, 9, 7, 10), reference)).toEqual(["readability", "idiomatic"]);
-    expect(crownsOver(solution(10, 7, 10, 6), reference)).toEqual(["performance"]);
-    expect(crownsOver(reference, reference)).toEqual([]);
+  test("one for each criterion scored above the reference, performance aside", () => {
+    expect(crownsOver(entry(solution(10, 9, 7, 10)), reference)).toEqual(["readability", "idiomatic"]);
+    expect(crownsOver(entry(solution(10, 7, 10, 6)), reference)).toEqual([]);
+    expect(crownsOver(entry(reference), reference)).toEqual([]);
   });
 
-  test("none without a reference", () => {
-    expect(crownsOver(solution(10, 10, 10, 10), undefined)).toEqual([]);
+  test("the performance crown goes to the part's fastest solution only", () => {
+    expect(crownsOver(entry(solution(10, 8, 10, 9), true), reference)).toEqual(["performance"]);
+    expect(crownsOver(entry(solution(10, 10, 10, 10), true), undefined)).toEqual(["performance"]);
+  });
+
+  test("none for a member when the reference is the fastest", () => {
+    const timedAs = (timeMs: number, scaledMs: number) => ({ ...solution(10, 10, 10, 10), timeMs, scaledMs });
+    const parts = reviewedParts([
+      { number: 1, review: { 1: { problem: "", solutions: { Reference: timedAs(1, 10), Joel: timedAs(1.2, 11) } } } },
+    ]);
+    const [{ ranking, reference: ref }] = parts;
+    expect(crownsOver(ranking[0]!, ref?.review)).toEqual([]);
+  });
+
+  test("only performance without a reference", () => {
+    expect(crownsOver(entry(solution(10, 10, 10, 10)), undefined)).toEqual([]);
   });
 
   test("are counted per member and criterion over every part, in team order", () => {
@@ -128,7 +157,7 @@ describe("crowns", () => {
         number: 1,
         review: {
           1: { problem: "", solutions: { Reference: reference, Joel: solution(10, 9, 9, 10), Aleix: solution(9, 7, 9, 9) } },
-          2: { problem: "", solutions: { Reference: reference, Joel: solution(10, 9, 10, 9) } },
+          2: { problem: "", solutions: { Reference: { ...reference, timeMs: 2 }, Joel: { ...solution(10, 9, 10, 9), timeMs: 1 } } },
         },
       },
     ]);

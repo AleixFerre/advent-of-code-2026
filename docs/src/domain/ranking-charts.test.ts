@@ -56,18 +56,20 @@ test("referenceCriteria averages the reference's scores", () => {
 });
 
 describe("crownRace", () => {
-  const scored = (correctness: number, performance: number, readability: number, idiomatic: number): SolutionReview => ({
+  const scored = (correctness: number, performance: number, readability: number, idiomatic: number, timeMs = 2): SolutionReview => ({
     approach: "",
     scores: { correctness, performance, readability, idiomatic },
+    timeMs,
     pros: [],
     cons: [],
   });
+  // Aleix is the fastest of part 1, the reference of part 2.
   const crowned = reviewedParts([
     {
       number: 1,
       review: {
-        1: { problem: "", solutions: { Reference: scored(10, 9, 9, 9), Aleix: scored(10, 10, 10, 9), Joel: scored(10, 9, 9, 9) } },
-        2: { problem: "", solutions: { Reference: scored(10, 9, 9, 9), Joel: scored(10, 9, 9, 10) } },
+        1: { problem: "", solutions: { Reference: scored(10, 9, 9, 9), Aleix: scored(10, 10, 10, 9, 1), Joel: scored(10, 9, 9, 9) } },
+        2: { problem: "", solutions: { Reference: scored(10, 9, 9, 9, 1), Joel: scored(10, 9, 9, 10) } },
       },
     },
   ]);

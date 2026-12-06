@@ -56,7 +56,7 @@ export default defineReview({
 - **`scaledInput`** names the bigger input every solution is also timed on, and **`scaledMs`** is each solution's median on it (the reference's too). The Review tab shows both times.
 - **The overall note** is the weighted mean **(4 × correctness + 3 × performance + 2 × readability + 1 × idiomatic) / 10**, to one decimal (`WEIGHTS` in `review.ts`). Ties on the note go to the better correctness, then performance, then readability, then idiomatic score.
 - **The reference** is shown, but never ranked.
-- **Crowns:** a member whose score beats the reference's on a criterion gets a crown for it, computed by `crownsOver` and shown in the Review tab with every member's tally (`crownTally`).
+- **Crowns:** the part's fastest solution gets the performance crown (none if it's the reference), and a member whose score beats the reference's on correctness, readability or idiomatic code gets a crown for it. Computed by `crownsOver` and shown in the Review tab with every member's tally (`crownTally`).
 
 ## How to score, criterion by criterion
 
@@ -74,13 +74,15 @@ Place the code on the scale by what a teammate reading it meets: names, steps, c
 
 ### Performance: computed, never judged
 
-The note is **arithmetic**:
+The note is **arithmetic**, and **the fastest solution is the base**:
 
-1. ratio on the real input = `timeMs / fastest timeMs` of the part, every solution counted, the reference included;
-2. ratio on the scaled-up input = `scaledMs / fastest scaledMs`, the same way;
-3. note = `performanceNote(realRatio, scaledRatio)` from `rubric.ts`: the lower of the two steps, where up to 1.5× is a 10 and each doubling past it costs a point.
+1. **The fastest** is the one solution with the best `scaledMs` of the part, ties going to the lower `timeMs` (only `timeMs` if nothing was timed at scale). Every solution competes, the reference included. **It always gets a 10 and a crown** (no crown when it's the reference: then no one gets the performance crown).
+2. Every other solution is graded by how many **times slower** than that one solution it is:
+   - ratio on the real input = `timeMs / the fastest's timeMs`;
+   - ratio on the scaled-up input = `scaledMs / the fastest's scaledMs`.
+3. note = `performanceNote(realRatio, scaledRatio)` from `rubric.ts`: the lower of the two steps, where up to 1.5× is still a 10 (without the crown) and each doubling past it costs a point.
 
-`performanceIn(part, solution)` in `review.ts` does exactly this. The reference is timed like everyone: if a teammate is faster, the reference loses the points.
+`fastestTimes(part)` picks the base, `isFastest` marks it, and `performanceIn(part, solution)` does the rest. The reference is timed like everyone: if a teammate is faster, the reference loses the points.
 
 `bun test` (`docs/src/domain/rubric.test.ts`) fails if any performance note, the reference's included, doesn't match its times. Never round a time to move a solution into another step: write the median you measured.
 
@@ -123,4 +125,4 @@ From day 6 on, it is written by a fresh agent from the statement alone ([blind-r
 - **The header:** `// Reference solution` as the first line, then `export async function dayN_reference()` (or `dayN_2_reference`). It reads `'day-N/input.txt'` and `console.log`s the answer. Each part goes in its own self-contained file.
 - **What it aims for:** right on every allowed input, the best algorithm the agent can find, small named helpers and a block comment with the key insight.
 - **Its review:** graded blind like any other letter. It gets 10s only when the blind reviewer finds nothing against it, and its performance is timed against the part's fastest solution like everyone's.
-- **Crowns:** a teammate who beats it on a criterion gets one. The reference is fixed only when it is wrong on an input the statement allows.
+- **Crowns:** a teammate who beats it on correctness, readability or idiomatic code gets one, and so does a teammate whose solution is the part's fastest. The reference is fixed only when it is wrong on an input the statement allows.

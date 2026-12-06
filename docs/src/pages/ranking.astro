@@ -92,7 +92,7 @@ const pct = (score: number) => `${Math.max(0, Math.min(10, score)) * 10}%`;
           <section class="chart-card" aria-labelledby="crowns">
             <h2 id="crowns">Crown race</h2>
             <p class="sub">
-              Crowns won over the reference, added up part after part: one for each criterion scored above it.{" "}
+              Crowns added up part after part: one for the part's fastest solution, and one for each other criterion scored above the reference.{" "}
               <a href={`${rubricUrl()}#crowns`}>How crowns work</a>
             </p>
             <CrownRace parts={parts} authors={authors} />
@@ -142,7 +142,7 @@ const pct = (score: number) => `${Math.max(0, Math.min(10, score)) * 10}%`;
                     {authors.map((author) => {
                       const entry = ranking.find((r) => r.author.name === author.name);
                       if (!entry) return <td class="none">–</td>;
-                      const crowned = crownsOver(entry.review, reference?.review);
+                      const crowned = crownsOver(entry, reference?.review);
                       return (
                         <td class:list={["link", { win: entry.rank === 1 }]}>
                           <a
@@ -150,7 +150,7 @@ const pct = (score: number) => `${Math.max(0, Math.min(10, score)) * 10}%`;
                             title={[
                               `${author.name}'s review of day ${day}, part ${part}`,
                               entry.review.timeMs !== undefined && `${formatTime(entry.review.timeMs)} on the real input`,
-                              crowned.length > 0 && `beats the reference on ${crownList(crowned)}`,
+                              crowned.length > 0 && `crowned on ${crownList(crowned)}`,
                             ]
                               .filter(Boolean)
                               .join(" · ")}
