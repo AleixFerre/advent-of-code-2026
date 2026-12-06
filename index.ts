@@ -38,6 +38,12 @@ import { day5_alt2 } from './day-5/day5-1-joel';
 import { day5_2_alt2 } from './day-5/day5-2-joel';
 import { day5_reference } from './day-5/day5-1-reference';
 import { day5_2_reference } from './day-5/day5-2-reference';
+import { day6 } from './day-6/day6-1-aleix';
+import { day6_2 } from './day-6/day6-2-aleix';
+import { day6_alt } from './day-6/day6-1-arnau';
+import { day6_2_alt } from './day-6/day6-2-arnau';
+import { day6_reference } from './day-6/day6-1-reference';
+import { day6_2_reference } from './day-6/day6-2-reference';
 
 const daysFunctions: Function[][] = [
   [
@@ -89,6 +95,14 @@ const daysFunctions: Function[][] = [
     day5_2_alt2,
     day5_reference,
     day5_2_reference,
+  ],
+  [
+    day6,
+    day6_2,
+    day6_alt,
+    day6_2_alt,
+    day6_reference,
+    day6_2_reference,
   ],
 ];
 

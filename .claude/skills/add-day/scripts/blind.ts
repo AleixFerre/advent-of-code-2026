@@ -65,13 +65,24 @@ const nameOf = (key: string) =>
 
 const names = TEAM.flatMap((m) => [m.name, m.login ?? ""]).filter(Boolean);
 const nameRegex = new RegExp(`\\b(${names.join("|")})\\b`, "gi");
+const ENTRY_DECLARATION = /export\s+async\s+function\s+(\w+)\s*\(/;
+
+/**
+ * The name the entry function gets: `solve`, unless the file already uses that name for
+ * something else (e.g. its own exported `solve(manual)` helper), then the next free one.
+ */
+function entryNameFor(source: string): string {
+  const rest = source.replace(ENTRY_DECLARATION, "");
+  return ["solve", "main", "run", "answer", "entry"].find((name) => !new RegExp(`\\b${name}\\b`).test(rest))!;
+}
+
 function scrub(source: string, ts: boolean): string {
   let text = source
     .split(/\r?\n/)
     .filter((line) => !/^\s*\/\/\s*(credits to|reference solution)\b/i.test(line))
     .join("\n")
     .replace(nameRegex, "user");
-  if (ts) text = text.replace(/export\s+async\s+function\s+\w+\s*\(/, "export async function solve(");
+  if (ts) text = text.replace(ENTRY_DECLARATION, `export async function ${entryNameFor(text)}(`);
   return text;
 }
 
@@ -83,6 +94,8 @@ interface Entry {
   /** The TypeScript file that runs it. */
   runnable: string;
   language: "ts" | "java";
+  /** The exported function that runs it. */
+  entry: string;
 }
 const entries: Entry[] = [];
 for (const part of ["1", "2"]) {
@@ -95,13 +108,15 @@ for (const part of ["1", "2"]) {
     if (!ts) continue;
     const letter = letterOf.get(key)!;
     const runnable = `part${part}/${letter}${java ? ".port" : ""}.ts`;
-    writeFileSync(join(blind, runnable), scrub(readFileSync(join(dayDir, ts.name), "utf8"), true));
+    const runnableText = scrub(readFileSync(join(dayDir, ts.name), "utf8"), true);
+    writeFileSync(join(blind, runnable), runnableText);
+    const entry = ENTRY_DECLARATION.exec(runnableText)?.[1] ?? "solve";
     let shown = runnable;
     if (java) {
       shown = `part${part}/${letter}.java`;
       writeFileSync(join(blind, shown), scrub(readFileSync(join(dayDir, java.name), "utf8"), false));
     }
-    entries.push({ part, letter, shown, runnable, language: java ? "java" : "ts" });
+    entries.push({ part, letter, shown, runnable, language: java ? "java" : "ts", entry });
   }
 }
 
@@ -144,8 +159,10 @@ const sandbox = mkdtempSync(join(tmpdir(), "blind-"));
 mkdirSync(join(sandbox, "day-${day}"));
 copyFileSync(resolve(input!), join(sandbox, "day-${day}", "input.txt"));
 process.chdir(sandbox);
-const { solve } = await import(file);
-await solve();
+// Each file's entry function, by file: \`solve\` unless the file uses that name itself.
+const ENTRY: Record<string, string> = ${JSON.stringify(Object.fromEntries(entries.map((e) => [e.runnable, e.entry])))};
+const mod = await import(file);
+await mod[ENTRY[\`part\${part}/\${file.slice(base.length - letter!.length)}\`] ?? "solve"]();
 `,
 );
 
@@ -160,8 +177,8 @@ async function answerOf(entry: Entry, input: string): Promise<string> {
   const lines: string[] = [];
   console.log = (...parts: unknown[]) => void lines.push(parts.map(String).join(" "));
   try {
-    const { solve } = await import(join(blind, entry.runnable));
-    await solve();
+    const mod = await import(join(blind, entry.runnable));
+    await mod[entry.entry]();
     return lines.at(-1) ?? "(nothing printed)";
   } catch (e) {
     return `threw: ${e instanceof Error ? e.message : String(e)}`;
