@@ -16,7 +16,13 @@
  *   along the border, every next row under the one above (the plane is his
  *   grid, i down and j across). Then `findPosition` scans it row by row for
  *   1, 2, 3 and 2026, the code prints the four positions, and the notebook
- *   does the rest as he did by hand: k = (B'−A')/(B−A), D' = A' − (A−D)·k.
+ *   does the rest as he did by hand, drawn as his sketch (his grid turns a
+ *   quarter onto x/y axes, then zooms out): A B C D (blue) and
+ *   the sides d1 = B−A, d2 = D−B, d3 = A−D (green), the given A' B' C' (red)
+ *   with D' unknown and every side d·k, then k = (B'−A')/(B−A) from d1 and
+ *   d1', and d3 scaled by k carried onto A': its tail is D' = A' − (A−D)·k.
+ *   C and C' are never used: with k = 1 there is no rotation and no scale,
+ *   only a shift (A→A' and B→B' alike), so once k is out they go grey.
  * - Arnau's part 2 searches from 2026 in a diamond (the plane is on part 2's
  *   coordinates): every light gets its pair from the "clever formula", and on
  *   reaching each of 1, 2 and 3 the 8 places 2026 could be are marked; only
@@ -48,6 +54,7 @@ import {
   SYMMETRIES,
   type BuildModel,
   type Day6Model,
+  type HandMaths,
   type DiamondModel,
   type FrameModel,
   type PeelModel,
@@ -327,7 +334,7 @@ function scheduleBuild(wires: Wires, m: BuildModel): Schedule {
   m.finds.forEach((f, i) => b.add("find", 1.6, { i, detail: false, set: { scanned: f.scanned }, chapter: i === 0 ? "findPosition" : undefined, speed: 1 + f.scanned / 400 }));
   if (m.hand) {
     b.add("print", 1.4, { chapter: "Print" });
-    for (let k = 0; k < HAND_LINES; k++) b.add("hand", k === HAND_LINES - 1 ? 1.6 : 1.1, { i: k, set: { notes: k + 1 }, chapter: k === 0 ? "By hand" : undefined });
+    HAND_STEPS.forEach((dur, k) => b.add("hand", dur, { i: k, set: { notes: k + 1 }, chapter: k === 0 ? "By hand" : undefined }));
   }
   return b.done();
 }
@@ -526,12 +533,14 @@ function drawLabel(scene: Scene, text: string, x: number, y: number, align: "lef
   const h = size + 5;
   const left = clamp(align === "left" ? x : align === "right" ? x - w : x - w / 2, 2, scene.width - w - 2);
   y = clamp(y, h / 2 + 2, scene.height - h / 2 - 2);
-  ctx.globalAlpha = 0.88;
+  // Within whatever fade the caller has set.
+  const alpha = ctx.globalAlpha;
+  ctx.globalAlpha = alpha * 0.88;
   ctx.fillStyle = theme.surface;
   ctx.beginPath();
   ctx.roundRect(left, y - h / 2, w, h, 4);
   ctx.fill();
-  ctx.globalAlpha = 1;
+  ctx.globalAlpha = alpha;
   ctx.fillStyle = color;
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
@@ -951,7 +960,15 @@ function traceWalk(scene: Scene, t: number, m: WalkModel): Trace {
 
 // --- day6-2-aleix.ts: build, find, then by hand -----------------------------------------------
 
-const HAND_LINES = 7;
+/**
+ * The notebook, one beat per step (seconds at 1×): the printed positions, the
+ * sides d1 d2 d3, the given A' B' C', d·k = d', k, carrying d3 over, D'.
+ */
+const HAND_STEPS = [5, 2.4, 1.8, 2, 2.6, 3, 2.2];
+const HAND_LINES = HAND_STEPS.length;
+/** The notebook's inks: his grid's points in blue (the accent), the given ones red, the sides green. */
+const RED = "#e5484d";
+const GREEN = "#30a46c";
 
 function drawBuild(scene: Scene, t: number, m: BuildModel) {
   const { theme, ctx } = scene;
@@ -962,25 +979,19 @@ function drawBuild(scene: Scene, t: number, m: BuildModel) {
   for (let k = 0; k < placed; k++) placedSet.add(m.placements[k]!.light);
   const cornersShown = beat.kind === "corners" ? new Set(m.corners.slice(0, Math.ceil(frac * m.corners.length))) : new Set<number>();
   const g = geo(scene);
-  drawDots(scene);
   // Before the grid is built, the lights sit where they will go, as ghosts.
   const built = beat.from.placed > 0 || beat.kind === "place" || beat.kind === "row" || beat.kind === "find" || beat.kind === "print" || beat.kind === "hand" || beat.kind === "answer";
-  drawGrid(
-    scene,
-    lines,
-    (a, b) => !built || (placedSet.has(a) && placedSet.has(b)),
-    (id) => (cornersShown.has(id) ? "accent" : !built ? "plain" : placedSet.has(id) ? "plain" : "ghost"),
-  );
-  // His grid's axes: i down, j across.
-  if (built && g.cell >= 9) {
-    ctx.font = `9px ${theme.font}`;
-    ctx.fillStyle = theme.muted;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "bottom";
-    for (let j = 0; j < m.boxSide; j += 5) ctx.fillText(`j${j}`, g.at([j, 0])[0], g.oy - 2);
-    ctx.textAlign = "right";
-    ctx.textBaseline = "middle";
-    for (let i = 0; i < m.boxSide; i += 5) ctx.fillText(`i${i}`, g.ox - 3, g.at([0, i])[1]);
+  // On paper the notebook draws the grid itself, turning into its axes.
+  const onPaper = m.hand !== undefined && (beat.kind === "hand" || beat.kind === "answer");
+  if (!onPaper) {
+    drawDots(scene);
+    drawGrid(
+      scene,
+      lines,
+      (a, b) => !built || (placedSet.has(a) && placedSet.has(b)),
+      (id) => (cornersShown.has(id) ? "accent" : !built ? "plain" : placedSet.has(id) ? "plain" : "ghost"),
+    );
+    if (built) drawIJ(scene, m);
   }
   if (beat.kind === "corners") {
     const first = m.corners[0];
@@ -1017,15 +1028,25 @@ function drawBuild(scene: Scene, t: number, m: BuildModel) {
       tag(scene, id, `position${f.id} = ${pt(f.pos)}`, theme.accent);
     }
   }
-  const showPositions = beat.kind === "print" || beat.kind === "hand" || beat.kind === "answer" || beat.kind === "find";
+  const showPositions = beat.kind === "print" || beat.kind === "find";
   if (showPositions) {
     const upto = beat.kind === "find" ? beat.i : m.finds.length;
     for (const f of m.finds.slice(0, upto)) if (f.pos) tag(scene, f.id, `${f.id}: ${pt(f.pos)}`, theme.text);
   }
 
-  const rows = drawSidePanel(scene, "lights: Map · grid: number[][]");
+  const step = beat.kind === "hand" ? beat.i : HAND_LINES;
+  if (onPaper) drawNotebook(scene, m, step, beat.kind === "hand" ? frac : 1);
+
+  const rows = drawSidePanel(scene, onPaper ? "By hand (his notebook)" : "lights: Map · grid: number[][]");
   if (beat.kind === "read") readRows(scene, rows, beat);
-  else if (beat.kind !== "intro") {
+  else if (onPaper) {
+    // Every step so far; when they don't all fit, the latest ones.
+    const lines = handSteps(m.hand!)
+      .slice(0, step + 1)
+      .flatMap((s, k) => s.map((text, j) => ({ text, current: k === step, last: k === HAND_LINES - 1 && j === s.length - 1 })));
+    const room = Math.max(1, Math.floor((scene.side.y + scene.side.h - 8 - rows.y) / 18) + 1);
+    for (const l of lines.slice(-room)) rows.line(l.text, l.current ? theme.accent : theme.text, 11, l.last);
+  } else if (beat.kind !== "intro") {
     rows.line(`boxSide = √${fmt(scene.wires.adj.size)} = ${m.boxSide}`, theme.text, 11);
     rows.line(`size === 2: ${list(m.corners, 4)} → startingEdge ${m.corners[0]}`, theme.text, 10);
     if (built) rows.line(`placed: ${fmt(placed)} / ${fmt(m.boxSide * m.boxSide)}`, theme.accent, 12, true);
@@ -1044,12 +1065,6 @@ function drawBuild(scene: Scene, t: number, m: BuildModel) {
         rows.line(`position${f.id} = ${scanning ? "…" : f.pos ? pt(f.pos) : "throws"}`, k === findI ? theme.accent : theme.text, 11, k === findI);
       });
     }
-    if (beat.kind === "hand" || beat.kind === "answer") {
-      rows.gap(8);
-      rows.line("By hand (his notebook):", theme.muted, 10);
-      const notes = beat.kind === "hand" ? beat.to.notes : HAND_LINES;
-      for (const [k, text] of handLines(m).entries()) if (k < notes) rows.line(text, k === notes - 1 && beat.kind === "hand" ? theme.accent : theme.text, 11, k === HAND_LINES - 1);
-    }
   }
   const D2 = m.hand?.D2;
   drawHud(scene, [`${scene.wires.adj.size} LIGHTS`, `boxSide ${m.boxSide}`, findI >= 0 ? `findPosition(grid, ${m.finds[findI]!.id})` : built ? `PLACED ${fmt(placed)}` : "READING"]);
@@ -1058,19 +1073,448 @@ function drawBuild(scene: Scene, t: number, m: BuildModel) {
   scene.status(t >= scene.schedule.answerAt ? (D2 ? `Printed 4 positions · by hand: ${num(D2[0])},${num(D2[1])}` : "Error: Number not found!") : built ? `placed ${fmt(placed)}` : `reading · ${fmt(lines)} lines`);
 }
 
-/** His notebook, applied to the positions printed. */
-function handLines(m: BuildModel): string[] {
-  const h = m.hand!;
-  const c = (p: Point) => `${num(p[0])},${num(p[1])}`;
+/** His grid's axes: i down, j across. */
+function drawIJ(scene: Scene, m: BuildModel) {
+  const { ctx, theme } = scene;
+  const g = geo(scene);
+  if (g.cell < 9) return;
+  ctx.font = `9px ${theme.font}`;
+  ctx.fillStyle = theme.muted;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "bottom";
+  for (let j = 0; j < m.boxSide; j += 5) ctx.fillText(`j${j}`, g.at([j, 0])[0], g.oy - 2);
+  ctx.textAlign = "right";
+  ctx.textBaseline = "middle";
+  for (let i = 0; i < m.boxSide; i += 5) ctx.fillText(`i${i}`, g.ox - 3, g.at([0, i])[1]);
+}
+
+/** The numbers his notebook works with, from the printed positions. */
+function handNumbers(h: HandMaths) {
+  const sub = (a: Point, b: Point): Point => [a[0] - b[0], a[1] - b[1]];
+  const kx = h.k[0][0] / h.k[0][1];
+  const ky = h.k[1][0] / h.k[1][1];
+  const d3 = sub(h.A, h.D);
+  return {
+    d1: sub(h.B, h.A),
+    d2: sub(h.D, h.B),
+    d3,
+    d1p: sub(h.B2, h.A2),
+    /** (A−D)·k, the side d3 scaled: it runs from D' to A'. */
+    d3k: [d3[0] * kx, d3[1] * ky] as Point,
+    kx,
+    ky,
+    /** k as he writes it: one number when both axes agree. */
+    kText: kx === ky ? num(kx) : `(${num(kx)}, ${num(ky)})`,
+    unit: kx === 1 && ky === 1,
+    known: Number.isFinite(h.D2[0]) && Number.isFinite(h.D2[1]),
+  };
+}
+
+const vec = (p: Point) => `(${num(p[0])},${num(p[1])})`;
+
+/** His notebook, applied to the positions printed: the side panel's lines, one list per step. */
+function handSteps(h: HandMaths): string[][] {
+  const n = handNumbers(h);
   return [
-    `A=[${c(h.A)}]  B=[${c(h.B)}]`,
-    `C=[${c(h.C)}]  D=[${c(h.D)}]`,
-    `A'=(${c(h.A2)})  B'=(${c(h.B2)})`,
-    "k = (B'−A') / (B−A)",
-    `  = (${h.k[0][0]}/${h.k[0][1]}, ${h.k[1][0]}/${h.k[1][1]})`,
-    "D' = A' − (A−D)·k",
-    `D' = (${c(h.D2)})`,
+    [`A=${vec(h.A)}  B=${vec(h.B)}`, `C=${vec(h.C)}  D=${vec(h.D)}`],
+    [`d1 = B−A = ${vec(n.d1)}`, `d2 = D−B = ${vec(n.d2)}`, `d3 = A−D = ${vec(n.d3)}`],
+    [`A'=${vec(h.A2)}  B'=${vec(h.B2)}`, `C'=${vec(h.C2)}  D'=?`],
+    ["d1·k = d1'   d2·k = d2'", "d3·k = d3'"],
+    [
+      "(B−A)·k = B'−A'",
+      "k = (B'−A') / (B−A)",
+      `  = ${vec(n.d1p)} / ${vec(n.d1)} = ${n.kText}`,
+      ...(n.unit ? ["k = 1: no rotation, no scale,", "  so C and C' aren't needed"] : ["C and C' aren't used"]),
+    ],
+    [`(A−D)·${n.kText} = A'−D'`, n.unit ? "D' = −(−A' + (A−D))" : `D' = −(−A' + (A−D)·${n.kText})`],
+    [n.unit ? `D' = ${vec(h.A2)} − ${vec(h.A)} + ${vec(h.D)}` : `D' = ${vec(h.A2)} − ${vec(n.d3)}·${n.kText}`, `D' = ${vec(h.D2)}`],
   ];
+}
+
+/**
+ * His sketch, on one plane: A B C D where his grid has 1, 2, 3 and 2026 (blue),
+ * the sides d1 = B−A, d2 = D−B, d3 = A−D (green), the given A' B' C' (red) and
+ * the unknown D'. k comes out of d1 and d1', then d3 scaled by k is carried
+ * onto A', and its tail is D'. Both point sets share the axes, as on paper:
+ * his [i, j] read as x, y.
+ *
+ * Step 0 gets there from the grid without a cut: his [i, j] drawn at (j, i)
+ * with y down is the same as (i, j) with y up turned a quarter, so the whole
+ * grid turns a quarter anticlockwise onto the axes, wires and all, lights 1, 2,
+ * 3 and 2026 turning blue as A, B, C, D. Then the wires and the other lights go
+ * and the view zooms out from his grid to take in the given points too.
+ */
+function drawNotebook(scene: Scene, m: BuildModel, step: number, p: number) {
+  const h = m.hand!;
+  const { ctx, theme, plane } = scene;
+  const n = handNumbers(h);
+  const seg = (v: number, a: number, b: number) => clamp((v - a) / (b - a), 0, 1);
+  const lerp = (a: number, b: number, f: number) => a + (b - a) * f;
+  const show = (k: number, a: number, b: number) => (step > k ? 1 : step < k ? 0 : ease(seg(p, a, b)));
+  const first = step === 0;
+  /** The quarter turn from the grid onto the axes. */
+  const turn = first ? ease(seg(p, 0.05, 0.42)) : 1;
+  /** From his grid's extent out to every point's. */
+  const zoom = first ? ease(seg(p, 0.5, 0.8)) : 1;
+  /** The axes coming in under the turned grid. */
+  const axesIn = first ? ease(seg(p, 0.34, 0.48)) : 1;
+
+  ctx.fillStyle = theme.surface;
+  // Over the whole plane, the grid's labels around it included, up to the side panel (the HUD is drawn after).
+  const panelRight = scene.side.x > plane.x + plane.w;
+  ctx.fillRect(0, 0, panelRight ? scene.side.x + 1 : scene.width, panelRight ? scene.height : scene.side.y - 4);
+  // The grid's dots and i/j labels stay behind as it starts to turn.
+  if (first && p < 0.2) {
+    ctx.save();
+    ctx.globalAlpha = 1 - seg(p, 0, 0.15);
+    drawDots(scene);
+    drawIJ(scene, m);
+    ctx.restore();
+  }
+
+  // One plane for both, with the origin in it, as in his sketch (y up).
+  const pts: Point[] = [h.A, h.B, h.C, h.D, h.A2, h.B2, h.C2, [0, 0]];
+  if (n.known) pts.push(h.D2);
+  const last = m.boxSide - 1;
+  const x0 = lerp(0, Math.min(...pts.map((q) => q[0])), zoom);
+  const x1 = lerp(last, Math.max(...pts.map((q) => q[0])), zoom);
+  const y0 = lerp(0, Math.min(...pts.map((q) => q[1])), zoom);
+  const y1 = lerp(last, Math.max(...pts.map((q) => q[1])), zoom);
+  const box = { x: plane.x + 34, y: plane.y + 56, w: Math.max(40, plane.w - 34 - 72), h: Math.max(40, plane.h - 56 - 66) };
+  const s = Math.min(box.w / Math.max(1, x1 - x0), box.h / Math.max(1, y1 - y0));
+  const ox = box.x + (box.w - (x1 - x0) * s) / 2;
+  const oy = box.y + box.h - (box.h - (y1 - y0) * s) / 2;
+  const at = (q: Point): [number, number] => [ox + (q[0] - x0) * s, oy - (q[1] - y0) * s];
+
+  // Grid lines and axes.
+  ctx.save();
+  ctx.globalAlpha = axesIn;
+  const tick = 10 * Math.max(1, Math.ceil(26 / (s * 10)));
+  const [left, bottom] = at([x0, y0]);
+  const [right, top] = at([x1, y1]);
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = theme.gridDot;
+  ctx.beginPath();
+  for (let x = Math.ceil(x0 / tick) * tick; x <= x1; x += tick) {
+    const sx = at([x, 0])[0];
+    ctx.moveTo(sx, top);
+    ctx.lineTo(sx, bottom);
+  }
+  for (let y = Math.ceil(y0 / tick) * tick; y <= y1; y += tick) {
+    const sy = at([0, y])[1];
+    ctx.moveTo(left, sy);
+    ctx.lineTo(right, sy);
+  }
+  ctx.stroke();
+  const [zx, zy] = at([0, 0]);
+  ctx.strokeStyle = theme.muted;
+  ctx.beginPath();
+  ctx.moveTo(left - 6, zy);
+  ctx.lineTo(right + 10, zy);
+  ctx.moveTo(zx, bottom + 6);
+  ctx.lineTo(zx, top - 10);
+  ctx.stroke();
+  ctx.font = `9px ${theme.font}`;
+  ctx.fillStyle = theme.muted;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  for (let x = Math.ceil(x0 / tick) * tick; x <= x1; x += tick) if (x !== 0) ctx.fillText(String(x), at([x, 0])[0], zy + 4);
+  ctx.textAlign = "right";
+  ctx.textBaseline = "middle";
+  for (let y = Math.ceil(y0 / tick) * tick; y <= y1; y += tick) if (y !== 0) ctx.fillText(String(y), zx - 4, at([0, y])[1]);
+  ctx.restore();
+
+  // Where labels go: away from the middle of the triangle the point or side belongs to.
+  const mid = (qs: Point[]): [number, number] => {
+    const ss = qs.map(at);
+    return [ss.reduce((a, q) => a + q[0], 0) / ss.length, ss.reduce((a, q) => a + q[1], 0) / ss.length];
+  };
+  const g1 = mid([h.A, h.B, h.D]);
+  const g2 = n.known ? mid([h.A2, h.B2, h.D2]) : mid([h.A2, h.B2]);
+  const away = (x: number, y: number, g: [number, number], text: string, color: string, gap = 12, alpha = 1) => {
+    if (alpha <= 0) return;
+    let dx = x - g[0];
+    let dy = y - g[1];
+    const len = Math.hypot(dx, dy);
+    if (len < 1) [dx, dy] = [0, -1];
+    else [dx, dy] = [dx / len, dy / len];
+    ctx.font = `11px ${theme.font}`;
+    const w = ctx.measureText(text).width + 8;
+    const lo = plane.x + w / 2;
+    const hi = plane.x + plane.w - w / 2;
+    // Clear of the point: beside it when it points sideways, above or below otherwise.
+    const sideways = Math.abs(dx) >= 0.35;
+    let lx = sideways ? x + Math.sign(dx) * (gap + w / 2) : x;
+    const ly = sideways ? y + dy * (gap + 4) : y + Math.sign(dy) * (gap + 4);
+    // Pushed back over its own point by the plane's edge: put it on the other side instead.
+    if (sideways && (lx < lo || lx > hi)) lx = x - Math.sign(dx) * (gap + w / 2);
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    drawLabel(scene, text, clamp(lx, lo, hi), ly, "center", color, 11);
+    ctx.restore();
+  };
+
+  /** A side from `a` to `b`, drawn `prog` of the way, with its arrowhead. */
+  const side = (a: Point, b: Point, prog: number, opts: { color?: string; width?: number; dashed?: boolean; label?: string; g?: [number, number] } = {}) => {
+    if (prog <= 0) return;
+    const [ax, ay] = at(a);
+    const [bx, by] = at(b);
+    const len = Math.hypot(bx - ax, by - ay);
+    if (len < 16) return;
+    const ux = (bx - ax) / len;
+    const uy = (by - ay) / len;
+    const sx = ax + ux * 8;
+    const sy = ay + uy * 8;
+    const ex = sx + (bx - ux * 9 - sx) * prog;
+    const ey = sy + (by - uy * 9 - sy) * prog;
+    const color = opts.color ?? GREEN;
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = opts.width ?? 2;
+    ctx.lineCap = "round";
+    if (opts.dashed) ctx.setLineDash([6, 5]);
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(ex, ey);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const head = 6 + (opts.width ?? 2);
+    ctx.beginPath();
+    ctx.moveTo(ex + ux * 2, ey + uy * 2);
+    ctx.lineTo(ex - ux * head - uy * head * 0.55, ey - uy * head + ux * head * 0.55);
+    ctx.lineTo(ex - ux * head + uy * head * 0.55, ey - uy * head - ux * head * 0.55);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    if (opts.label && prog > 0.85 && opts.g) {
+      // The label sits off the side's middle, on the outside of the triangle.
+      const mx = (ax + bx) / 2;
+      const my = (ay + by) / 2;
+      let nx = -uy;
+      let ny = ux;
+      if (nx * (mx - opts.g[0]) + ny * (my - opts.g[1]) < 0) [nx, ny] = [-nx, -ny];
+      away(mx + nx, my + ny, [mx, my], opts.label, color, 6, seg(prog, 0.85, 1));
+    }
+  };
+
+  /** A point that pops in as `e` goes 0 → 1. */
+  /** `hollow`: "dashed" for the unknown D', "ring" for the points he doesn't need. */
+  const dot = (q: Point, color: string, e: number, label: string, g: [number, number], hollow: false | "dashed" | "ring" = false) => {
+    if (e <= 0) return;
+    const [x, y] = at(q);
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(x, y, 5.5 * (0.4 + 0.6 * e), 0, Math.PI * 2);
+    if (hollow) {
+      if (hollow === "dashed") ctx.setLineDash([3, 3]);
+      else ctx.lineWidth = 1.5;
+      ctx.stroke();
+    } else ctx.fill();
+    ctx.restore();
+    away(x, y, g, label, color, 12, e);
+  };
+
+  /** Step 0: the grid, wires and all, mid-turn onto the axes and then zoomed out of. */
+  function drawTurn() {
+    const g = geo(scene);
+    const r0 = clamp(g.cell * 0.2, 1.3, 11);
+    // Turned about his grid's middle: from where the grid draws it to where the axes do.
+    const c = last / 2;
+    const [gx, gy] = g.at([c, c]);
+    const [nx, ny] = at([c, c]);
+    const cx = lerp(gx, nx, turn);
+    const cy = lerp(gy, ny, turn);
+    const cos = Math.cos((turn * Math.PI) / 2);
+    const sin = Math.sin((turn * Math.PI) / 2);
+    // Shrunk by the tilted square's width while it turns, so it stays in the plane (1 at both ends).
+    const sc = lerp(g.cell, s, turn) / (cos + sin);
+    /** grid[i][j] on the canvas: (j, i) with y down at the start, (i, j) with y up at the end. */
+    const where = (i: number, j: number): [number, number] => {
+      const dx = j - c;
+      const dy = i - c;
+      return [cx + (dx * cos + dy * sin) * sc, cy + (-dx * sin + dy * cos) * sc];
+    };
+    const ij = new Map(m.placements.map((pl) => [pl.light, pl] as const));
+    const wiresA = 1 - seg(p, 0.4, 0.56);
+    if (wiresA > 0) {
+      ctx.save();
+      ctx.globalAlpha = wiresA;
+      ctx.strokeStyle = theme.inkSoft;
+      ctx.lineWidth = g.cell > 16 ? 1.5 : 1;
+      ctx.beginPath();
+      for (const w of scene.wireList) {
+        const a = ij.get(w.a);
+        const b = ij.get(w.b);
+        if (!a || !b) continue;
+        ctx.moveTo(...where(a.i, a.j));
+        ctx.lineTo(...where(b.i, b.j));
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+    const keys = new Map(m.finds.map((f, k) => [f.id, k] as const));
+    const othersA = 1 - seg(p, 0.5, 0.72);
+    if (othersA > 0) {
+      const r = lerp(r0, Math.min(r0, 2.2), turn);
+      const path = new Path2D();
+      for (const pl of m.placements) {
+        if (keys.has(pl.light)) continue;
+        const [x, y] = where(pl.i, pl.j);
+        path.moveTo(x + r, y);
+        path.arc(x, y, r, 0, Math.PI * 2);
+      }
+      ctx.save();
+      ctx.globalAlpha = othersA;
+      ctx.fillStyle = theme.text;
+      ctx.fill(path);
+      ctx.restore();
+    }
+    // 1, 2, 3 and 2026 become A, B, C, D: their printed position goes, the notebook's name comes.
+    const letters = ["A", "B", "C", "D"];
+    const blue = seg(p, 0.15, 0.42);
+    const oldTag = 1 - seg(p, 0.28, 0.4);
+    const newTag = ease(seg(p, 0.42, 0.58));
+    for (const f of m.finds) {
+      const pl = ij.get(f.id);
+      if (!pl || !f.pos) continue;
+      const [x, y] = where(pl.i, pl.j);
+      const r = lerp(r0, 5.5, turn);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fillStyle = theme.text;
+      ctx.fill();
+      ctx.globalAlpha = blue;
+      ctx.fillStyle = theme.accent;
+      ctx.fill();
+      if (oldTag > 0) {
+        ctx.globalAlpha = oldTag;
+        drawLabel(scene, `${f.id}: ${pt(f.pos)}`, x, y - (r0 + 12), "center", theme.text);
+      }
+      ctx.restore();
+      const k = keys.get(f.id)!;
+      away(x, y, g1, `${letters[k]} ${vec(f.pos)}`, theme.accent, 12, newTag);
+    }
+  }
+
+  const hi1 = step === 4;
+  const hi3 = step === 5;
+  const dReveal = show(6, 0, 0.35);
+
+  // His triangle: A → B → D → A.
+  side(h.A, h.B, show(1, 0, 0.33), { width: hi1 ? 3.5 : 2, label: hi1 ? `d1 = ${vec(n.d1)}` : "d1", g: g1 });
+  side(h.B, h.D, show(1, 0.33, 0.66), { label: "d2", g: g1 });
+  side(h.D, h.A, show(1, 0.66, 1), { width: hi3 ? 3.5 : 2, label: hi3 ? `d3 = ${vec(n.d3)}` : "d3", g: g1 });
+  // The one to find: A' → B' → D' → A', every side d·k.
+  side(h.A2, h.B2, show(3, 0, 0.4), { width: hi1 ? 3.5 : 2, label: hi1 ? `d1' = ${vec(n.d1p)}` : "d1·k = d1'", g: g2 });
+  if (n.known) {
+    side(h.B2, h.D2, show(3, 0.3, 0.7), { dashed: dReveal < 1, label: "d2·k", g: g2 });
+    side(h.D2, h.A2, show(3, 0.6, 1), { dashed: dReveal < 1, width: hi3 ? 3.5 : 2, label: hi3 ? `d3·k = ${vec(n.d3k)}` : "d3·k", g: g2 });
+  }
+
+  // k = 1 means the shape only slides: no rotation, no scale. Shown by A→A' and B→B' being one same shift.
+  if (n.unit && step === 4) {
+    const shift: Point = [h.A2[0] - h.A[0], h.A2[1] - h.A[1]];
+    const prog = show(4, 0.45, 0.8);
+    side(h.A, h.A2, prog, { color: theme.muted, width: 1.5, dashed: true, label: `shift ${vec(shift)}`, g: g1 });
+    side(h.B, h.B2, prog, { color: theme.muted, width: 1.5, dashed: true, label: `shift ${vec(shift)}`, g: g1 });
+  }
+
+  /** C and C': once k is known they go grey, as he never needs them (k = 1: nothing to rotate or scale). */
+  const unused = show(4, 0.5, 0.8);
+  const cDot = (q: Point, color: string, e: number, name: string, g: [number, number]) => {
+    ctx.save();
+    ctx.globalAlpha = 1 - unused;
+    dot(q, color, e, `${name} ${vec(q)}`, g);
+    ctx.restore();
+    if (unused <= 0) return;
+    ctx.save();
+    ctx.globalAlpha = unused;
+    dot(q, theme.muted, e, `${name} ${vec(q)} · not needed`, g, "ring");
+    ctx.restore();
+  };
+
+  if (first) drawTurn();
+  else {
+    dot(h.A, theme.accent, 1, `A ${vec(h.A)}`, g1);
+    dot(h.B, theme.accent, 1, `B ${vec(h.B)}`, g1);
+    cDot(h.C, theme.accent, 1, "C", g1);
+    dot(h.D, theme.accent, 1, `D ${vec(h.D)}`, g1);
+  }
+  dot(h.A2, RED, show(2, 0, 0.3), `A' ${vec(h.A2)}`, g2);
+  dot(h.B2, RED, show(2, 0.25, 0.55), `B' ${vec(h.B2)}`, g2);
+  cDot(h.C2, RED, show(2, 0.5, 0.8), "C'", g2);
+  if (n.known) {
+    if (dReveal < 1) dot(h.D2, RED, show(2, 0.7, 1), "D' ?", g2, "dashed");
+    else dot(h.D2, RED, 1, `D' ${vec(h.D2)}`, g2);
+  } else if (step >= 2) away(at(h.A2)[0], at(h.A2)[1], g2, "D' ?", RED, 30, show(2, 0.7, 1));
+
+  // (A−D)·k = A'−D': d3, scaled by k on the way, slides from D→A onto A'; its tail lands on D'.
+  if (n.known && step >= 5) {
+    const q = show(5, 0.15, 0.8);
+    const tail: Point = [h.D[0] + (h.D2[0] - h.D[0]) * q, h.D[1] + (h.D2[1] - h.D[1]) * q];
+    const v: Point = [n.d3[0] + (n.d3k[0] - n.d3[0]) * q, n.d3[1] + (n.d3k[1] - n.d3[1]) * q];
+    if (step === 5) side(tail, [tail[0] + v[0], tail[1] + v[1]], 1, { color: theme.accent, width: 3, label: q < 1 ? "(A−D)·k" : "D' = A' − (A−D)·k", g: g2 });
+  }
+  if (n.known && dReveal > 0) {
+    const [x, y] = at(h.D2);
+    const pulse = step === 6 ? 1 - seg(p, 0.2, 1) : 0;
+    ctx.save();
+    ctx.strokeStyle = RED;
+    ctx.lineWidth = 2.5;
+    ctx.globalAlpha = dReveal;
+    ctx.beginPath();
+    ctx.arc(x, y, 11 + pulse * 10, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // The step's equation, big, at the top of the page.
+  const cards = [
+    "A B C D: where his grid has 1, 2, 3, 2026",
+    "d1 = B−A   d2 = D−B   d3 = A−D",
+    "A' B' C' are given · D' = ?",
+    "every side scales by k: d·k = d'",
+    `k = (B'−A') / (B−A) = ${n.kText}`,
+    "(A−D)·k = A'−D'  →  D' = A' − (A−D)·k",
+    `D' = ${vec(h.D2)}`,
+  ];
+  const text = cards[Math.min(step, cards.length - 1)]!;
+  // From k on, why C never comes into it.
+  const note = n.unit ? "k = 1: no rotation, no scale, so C isn't needed" : "C isn't used";
+  const noteA = show(4, 0.5, 0.8);
+  ctx.save();
+  ctx.globalAlpha = first ? ease(seg(p, 0.5, 0.62)) : 1;
+  ctx.font = `700 13px ${theme.font}`;
+  let w = ctx.measureText(text).width + 24;
+  ctx.font = `11px ${theme.font}`;
+  if (noteA > 0) w = Math.max(w, ctx.measureText(note).width + 24);
+  w = Math.min(plane.w - 12, w);
+  const cardH = 30 + 16 * noteA;
+  const cx = plane.x + (plane.w - w) / 2;
+  ctx.beginPath();
+  ctx.roundRect(cx, plane.y + 4, w, cardH, 8);
+  ctx.fillStyle = theme.surface;
+  ctx.fill();
+  ctx.strokeStyle = theme.accent;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = theme.accent;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = `700 13px ${theme.font}`;
+  ctx.fillText(text, plane.x + plane.w / 2, plane.y + 19.5, w - 12);
+  if (noteA > 0) {
+    ctx.globalAlpha *= noteA;
+    ctx.font = `11px ${theme.font}`;
+    ctx.fillStyle = theme.muted;
+    ctx.fillText(note, plane.x + plane.w / 2, plane.y + 36, w - 12);
+  }
+  ctx.restore();
 }
 
 function traceBuild(scene: Scene, t: number, m: BuildModel): Trace {
@@ -1100,6 +1544,15 @@ function traceBuild(scene: Scene, t: number, m: BuildModel): Trace {
   const vars: Record<string, string> = {};
   m.finds.forEach((f) => (vars[`position${f.id}`] = pt(f.pos)));
   if (beat.kind === "print") return { line: code.print, vars };
+  // The rest is on paper: the notebook's numbers as they come.
+  const h = m.hand;
+  if (h) {
+    const n = handNumbers(h);
+    const step = beat.kind === "hand" ? beat.i : HAND_LINES;
+    if (step >= 1) Object.assign(vars, { d1: vec(n.d1), d3: vec(n.d3) });
+    if (step >= 4) vars.k = n.kText;
+    if (step >= 6) vars["D'"] = vec(h.D2);
+  }
   return { line: code.hand, vars };
 }
 
