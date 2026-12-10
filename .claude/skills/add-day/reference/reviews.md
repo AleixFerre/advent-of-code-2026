@@ -56,6 +56,7 @@ export default defineReview({
 - **`scaledInput`** names the bigger input every solution is also timed on, and **`scaledMs`** is each solution's median on it (the reference's too). The Review tab shows both times.
 - **The overall note** is the weighted mean **(4 × correctness + 3 × performance + 2 × readability + 1 × idiomatic) / 10**, to one decimal (`WEIGHTS` in `review.ts`). Ties on the note go to the better correctness, then performance, then readability, then idiomatic score.
 - **The reference** is shown, but never ranked.
+- **No code, no entry:** a member who sent no code for a part has no entry in it. `standings` counts that part as a 0 on every criterion for them (`NO_SUBMISSION`), so it pulls their average down. A part nobody on the team sent code for still counts once its statement is out: add it with its `problem` and `solutions: {}` (no reference, no times), and it is a 0 for everyone.
 - **Crowns:** the part's fastest solution gets the performance crown (none if it's the reference), and a member whose score beats the reference's on correctness, readability or idiomatic code gets a crown for it. Computed by `crownsOver` and shown in the Review tab with every member's tally (`crownTally`).
 
 ## How to score, criterion by criterion

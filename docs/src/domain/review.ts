@@ -226,34 +226,55 @@ export interface Standing {
   /** 1 for the best; equal averages share a place. */
   rank: number;
   author: Author;
-  /** Mean of the notes of every reviewed part, to one decimal. */
+  /** Mean of the notes of every reviewed part, to one decimal: a part they sent no code for counts as a 0. */
   average: number;
-  /** Mean of each criterion over those parts, to one decimal. */
+  /** Mean of each criterion over those parts, to one decimal, with the same 0s. */
   criteria: Record<Criterion, number>;
-  /** Parts reviewed. */
+  /** Parts counted in the mean: every reviewed part. */
   parts: number;
+  /** Of those, the parts they sent no code for (`NO_SUBMISSION`). */
+  missed: number;
   /** Parts where they came first (ties included). */
   wins: number;
 }
 
+/** What a member who sent no code for a reviewed part scores on it: 0 on every criterion, so a 0 note. */
+export const NO_SUBMISSION: Readonly<Record<Criterion, number>> = Object.freeze(
+  Object.fromEntries(CRITERIA.map((c) => [c, 0])) as Record<Criterion, number>,
+);
+
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
-/** Everyone's standing over every reviewed part, best first. */
+/**
+ * Everyone's standing over every reviewed part, best first. Every member of
+ * the team is counted on every reviewed part: a part they sent no code for
+ * scores `NO_SUBMISSION`, a 0 that pulls their mean down.
+ */
 export function standings(parts: readonly ReviewedPart[]): Standing[] {
-  const byAuthor = new Map<string, { author: Author; notes: number[]; scores: Record<Criterion, number>[]; wins: number }>();
+  type Tally = { author: Author; notes: number[]; scores: Record<Criterion, number>[]; missed: number; wins: number };
+  const byAuthor = new Map<string, Tally>();
+  const tally = (author: Author) => byAuthor.get(author.name) ?? { author, notes: [], scores: [], missed: 0, wins: 0 };
   for (const { ranking } of parts) {
     for (const { author, score, review, rank } of ranking) {
-      const entry = byAuthor.get(author.name) ?? { author, notes: [], scores: [], wins: 0 };
+      const entry = tally(author);
       entry.notes.push(score);
       entry.scores.push(review.scores);
       if (rank === 1) entry.wins++;
       byAuthor.set(author.name, entry);
     }
+    for (const member of TEAM) {
+      if (ranking.some((solution) => solution.author.name === member.name)) continue;
+      const entry = tally(member);
+      entry.notes.push(overallScore(NO_SUBMISSION));
+      entry.scores.push(NO_SUBMISSION);
+      entry.missed++;
+      byAuthor.set(member.name, entry);
+    }
   }
 
   const mean = (values: number[]) => values.reduce((sum, v) => sum + v, 0) / values.length;
   const rows = [...byAuthor.values()]
-    .map(({ author, notes, scores, wins }) => ({
+    .map(({ author, notes, scores, missed, wins }) => ({
       author,
       average: round1(mean(notes)),
       criteria: Object.fromEntries(CRITERIA.map((c) => [c, round1(mean(scores.map((s) => s[c])))])) as Record<
@@ -261,6 +282,7 @@ export function standings(parts: readonly ReviewedPart[]): Standing[] {
         number
       >,
       parts: notes.length,
+      missed,
       wins,
     }))
     .sort((a, b) => b.average - a.average || b.wins - a.wins);

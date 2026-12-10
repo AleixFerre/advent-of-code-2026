@@ -45,9 +45,21 @@ import { day6_2_alt } from './day-6/day6-2-arnau';
 import { day6_reference } from './day-6/day6-1-reference';
 import { day6_2_reference } from './day-6/day6-2-reference';
 import { day7 } from './day-7/day7-1-aleix';
-import { day7_2 } from './day-7/day7-2-aleix';
+import { day7_alt } from './day-7/day7-1-arnau';
 import { day8 } from './day-8/day8-1-aleix';
 import { day8_2 } from './day-8/day8-2-aleix';
+import { day8_alt } from './day-8/day8-1-arnau';
+import { day8_2_alt } from './day-8/day8-2-arnau';
+import { day8_alt2 } from './day-8/day8-1-joel';
+import { day9_alt } from './day-9/day9-1-arnau';
+import { day10_alt } from './day-10/day10-1-arnau';
+import { day10_2_alt } from './day-10/day10-2-arnau';
+import { day7_reference } from './day-7/day7-1-reference';
+import { day8_reference } from './day-8/day8-1-reference';
+import { day8_2_reference } from './day-8/day8-2-reference';
+import { day9_reference } from './day-9/day9-1-reference';
+import { day10_reference } from './day-10/day10-1-reference';
+import { day10_2_reference } from './day-10/day10-2-reference';
 
 const daysFunctions: Function[][] = [
   [
@@ -108,8 +120,10 @@ const daysFunctions: Function[][] = [
     day6_reference,
     day6_2_reference,
   ],
-  [day7, day7_2],
-  [day8, day8_2],
+  [day7, day7_alt, day7_reference],
+  [day8, day8_2, day8_alt, day8_2_alt, day8_alt2, day8_reference, day8_2_reference],
+  [day9_alt, day9_reference],
+  [day10_alt, day10_2_alt, day10_reference, day10_2_reference],
 ];
 
 const dayStr = Bun.env.DAY!;

@@ -5,7 +5,11 @@
  * The reviewer agent only ever sees `<out>/blind/`; the letter → author key
  * goes to `<out>/key.json`, outside it.
  *
- *   bun .claude/skills/add-day/scripts/blind.ts <day> --out <scratchpad dir> [--seeds 5] [--statement <file>]
+ *   bun .claude/skills/add-day/scripts/blind.ts <day> --out <scratchpad dir> [--seeds 5] [--statement <file>] [--extra-inputs <dir>]
+ *
+ * `--extra-inputs` adds every `.txt` in that folder to the inputs (the scaled-up
+ * inputs the solutions were timed on, a day without a generator's own cases).
+ * One named `…-1.txt` or `…-2.txt` is run only for that part.
  *
  * Run it from the repo root, after the benchmarks: it reads the part's
  * `problem`, `scaledInput`, `timeMs` and `scaledMs` from
@@ -121,7 +125,7 @@ for (const part of ["1", "2"]) {
 }
 
 // --- the inputs ----------------------------------------------------------------
-const inputs: { name: string; path: string }[] = [];
+const inputs: { name: string; path: string; part?: string }[] = [];
 const realInput = join(dayDir, "input.txt");
 if (existsSync(realInput)) {
   copyFileSync(realInput, join(blind, "inputs/real.txt"));
@@ -139,6 +143,14 @@ if (existsSync(siteDir)) {
       writeFileSync(join(blind, "inputs", name), generator(createRng(1000 + i)));
       inputs.push({ name, path: join(blind, "inputs", name) });
     }
+  }
+}
+const extraInputs = flag("extra-inputs");
+if (extraInputs) {
+  for (const name of readdirSync(resolve(extraInputs)).filter((n) => n.endsWith(".txt")).sort()) {
+    copyFileSync(join(resolve(extraInputs), name), join(blind, "inputs", name));
+    const part = /-([12])\.txt$/.exec(name)?.[1];
+    inputs.push({ name, path: join(blind, "inputs", name), ...(part ? { part } : {}) });
   }
 }
 const statement = flag("statement");
@@ -209,6 +221,7 @@ for (const part of ["1", "2"]) {
   readme += `Files: ${inPart.map((e) => `\`${e.shown}\``).join(", ")}\n\n`;
   readme += `### Answers (Java ones from the port)\n\n| input | ${inPart.map((e) => e.letter).join(" | ")} |\n|---|${inPart.map(() => "---").join("|")}|\n`;
   for (const input of inputs) {
+    if (input.part && input.part !== part) continue;
     const answers = [];
     for (const entry of inPart) answers.push((await answerOf(entry, input.path)).replace(/\|/g, "\\|").slice(0, 80));
     readme += `| ${input.name} | ${answers.join(" | ")} |\n`;

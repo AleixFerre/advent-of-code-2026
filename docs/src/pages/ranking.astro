@@ -33,7 +33,7 @@ const pct = (score: number) => `${Math.max(0, Math.min(10, score)) * 10}%`;
     <header class="intro">
       <h1>General ranking</h1>
       <p>
-        {`Each solution gets a score out of 10 for correctness, performance, readability and idiomatic code, weighted 4, 3, 2 and 1 into its note. The ranking averages that note over ${parts.length} reviewed parts. `}
+        {`Each solution gets a score out of 10 for correctness, performance, readability and idiomatic code, weighted 4, 3, 2 and 1 into its note. The ranking averages that note over ${parts.length} reviewed parts, where a part someone sent no code for counts as a 0. `}
         <a href={rubricUrl()}>How it's scored</a>
       </p>
     </header>
@@ -60,7 +60,8 @@ const pct = (score: number) => `${Math.max(0, Math.min(10, score)) * 10}%`;
                 </p>
               </div>
               <p class="facts">
-                {row.wins} {row.wins === 1 ? "part" : "parts"} won · {row.parts} reviewed
+                {row.wins} {row.wins === 1 ? "part" : "parts"} won · {row.parts - row.missed} of {row.parts} sent
+                {row.missed > 0 && <span class="missed"> · {row.missed} without code count as 0</span>}
               </p>
               <dl class="meters">
                 {CRITERIA.map((c) => (
@@ -141,7 +142,13 @@ const pct = (score: number) => `${Math.max(0, Math.min(10, score)) * 10}%`;
                     </th>
                     {authors.map((author) => {
                       const entry = ranking.find((r) => r.author.name === author.name);
-                      if (!entry) return <td class="none">–</td>;
+                      if (!entry)
+                        return (
+                          <td class="none" title={`${author.name} sent no code for day ${day}, part ${part}: it counts as a 0`}>
+                            <span class="score">0.0</span>
+                            <span class="rank">no code</span>
+                          </td>
+                        );
                       const crowned = crownsOver(entry, reference?.review);
                       return (
                         <td class:list={["link", { win: entry.rank === 1 }]}>

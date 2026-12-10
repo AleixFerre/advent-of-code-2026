@@ -42,7 +42,12 @@ const current: DayReview = existsSync(reviewPath) ? (await import(reviewPath)).d
 const result: DayReview = {};
 for (const part of [1, 2] as const) {
   const grades = blind[part];
-  if (!grades) continue;
+  if (!grades) {
+    // A part no one sent code for has nothing to grade, but it still counts as a 0 for everyone: keep it.
+    const kept = current[part];
+    if (kept && Object.keys(kept.solutions).length === 0) result[part] = kept;
+    continue;
+  }
   const before: Partial<PartReview> = current[part] ?? {};
   const solutions: PartReview["solutions"] = {};
   const timesOf = (name: string) => before.solutions?.[name];

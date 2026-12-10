@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { crownsOver, crownTally, fastestTimes, formatTime, isFastest, performanceIn, overallScore, rankPart, referenceOf, reviewedParts, standings, type SolutionReview } from "./review";
+import { crownsOver, crownTally, fastestTimes, formatTime, isFastest, NO_SUBMISSION, performanceIn, overallScore, rankPart, referenceOf, reviewedParts, standings, type SolutionReview } from "./review";
 
 const solution = (correctness: number, readability: number, performance: number, idiomatic: number): SolutionReview => ({
   approach: "",
@@ -60,11 +60,39 @@ describe("standings", () => {
 
   test("averages every part, counts wins and ranks by average", () => {
     const rows = standings(reviewedParts(days));
-    expect(rows.map((r) => [r.rank, r.author.name, r.average, r.wins, r.parts])).toEqual([
-      [1, "Joel", 7.5, 1, 2],
-      [2, "Aleix", 6, 1, 2],
+    expect(rows.map((r) => [r.rank, r.author.name, r.average, r.wins, r.parts, r.missed])).toEqual([
+      [1, "Joel", 7.5, 1, 2, 0],
+      [2, "Aleix", 6, 1, 2, 0],
+      [3, "Arnau", 0, 0, 2, 2],
     ]);
     expect(rows[0]!.criteria.correctness).toBe(7.5);
+  });
+
+  test("a member with no code for a reviewed part scores 0 on it, and it pulls their mean down", () => {
+    const parts = reviewedParts([
+      { number: 1, review: { 1: { problem: "", solutions: { Aleix: solution(8, 8, 8, 8), Arnau: solution(6, 6, 6, 6), Joel: solution(9, 9, 9, 9) } } } },
+      { number: 2, review: { 1: { problem: "", solutions: { Aleix: solution(8, 8, 8, 8), Arnau: solution(6, 6, 6, 6) } } } },
+    ]);
+    const rows = standings(parts);
+    expect(rows.map((r) => [r.rank, r.author.name, r.average, r.parts, r.missed])).toEqual([
+      [1, "Aleix", 8, 2, 0],
+      [2, "Arnau", 6, 2, 0],
+      [3, "Joel", 4.5, 2, 1],
+    ]);
+    expect(rows[2]!.criteria).toEqual({ correctness: 4.5, performance: 4.5, readability: 4.5, idiomatic: 4.5 });
+    expect(overallScore(NO_SUBMISSION)).toBe(0);
+  });
+
+  test("a part no one sent code for still counts: a 0 for every member", () => {
+    const parts = reviewedParts([
+      { number: 1, review: { 1: { problem: "", solutions: { Aleix: solution(8, 8, 8, 8), Arnau: solution(6, 6, 6, 6), Joel: solution(10, 10, 10, 10) } }, 2: { problem: "", solutions: {} } } },
+    ]);
+    const rows = standings(parts);
+    expect(rows.map((r) => [r.rank, r.author.name, r.average, r.parts, r.missed, r.wins])).toEqual([
+      [1, "Joel", 5, 2, 1, 1],
+      [2, "Aleix", 4, 2, 1, 0],
+      [3, "Arnau", 3, 2, 1, 0],
+    ]);
   });
 });
 
@@ -86,7 +114,7 @@ describe("the reference solution", () => {
 
   test("stays out of the standings", () => {
     const rows = standings(reviewedParts([{ number: 1, review: { 1: part } }]));
-    expect(rows.map((row) => row.author.name)).toEqual(["Arnau"]);
+    expect(rows.map((row) => row.author.name)).toEqual(["Arnau", "Aleix", "Joel"]);
   });
 });
 

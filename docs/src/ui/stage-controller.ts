@@ -631,8 +631,8 @@ export async function mountStage(root: HTMLElement, { inputs, createStageService
   signal.addEventListener("abort", () => runner.stop(), { once: true });
   // The page's address picks the part, the solution and the panel tab it opens on (see `domain/day-view.ts`).
   let part: Part = root.dataset.viewPart === "2" ? 2 : 1;
-  /** The solution tab picked in each part ("" is the main file). */
-  const variants: Record<Part, string> = { 1: "", 2: "" };
+  /** The solution tab picked in each part ("" is the main file; a part without one opens on its first file). */
+  const variants: Record<Part, string> = { 1: "", 2: "", ...JSON.parse(root.dataset.defaultVariants ?? "{}") };
   variants[part] = root.dataset.viewVariant ?? "";
   /** Whose solution was picked in each part, by the address or a click: named in the address and marked in the review. */
   const authors: Record<Part, string | undefined> = { 1: undefined, 2: undefined };

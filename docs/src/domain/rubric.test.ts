@@ -30,7 +30,8 @@ describe.each(days)("%s's review follows the rubric", (day) => {
     const review: DayReview = (await import(join(daysDir, day, "review.ts"))).default;
     for (const part of PARTS) {
       const partReview = review[part];
-      if (!partReview) continue;
+      // A part no one sent code for has nothing to time: it only counts as a 0 for everyone.
+      if (!partReview || Object.keys(partReview.solutions).length === 0) continue;
       expect(partReview.solutions[REFERENCE.name]?.timeMs).toBeDefined();
       for (const [name, solution] of Object.entries(partReview.solutions)) {
         if (!solution) continue;

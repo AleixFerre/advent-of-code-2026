@@ -1,7 +1,7 @@
 ---
 import { Code } from "astro:components";
 import { catalog, solutions } from "../../container";
-import { avatarUrl } from "../../domain/author";
+import { avatarUrl, TEAM } from "../../domain/author";
 import { PARTS, type Day } from "../../domain/day";
 import { authorSlug, type DayView } from "../../domain/day-view";
 import {
@@ -39,9 +39,13 @@ const hasCode = parts.some(({ files }) => files.length > 0);
 
 // The view the page opens on; the stage controller takes over from there.
 const shownPart = view?.part ?? PARTS[0]!;
+// The solution a part opens on: the main file, or the first listed when no main file was sent (days 9 and 10).
+const defaultVariant = (part: number) => parts.find((p) => p.part === part)?.files[0]?.variant ?? "";
 const shownVariant =
-  parts.find(({ part }) => part === shownPart)?.files.find((file) => authorSlug(file.author) === view?.author)?.variant ?? "";
-const variantOf = (part: number, variant = "") => (part === shownPart ? variant === shownVariant : variant === "");
+  parts.find(({ part }) => part === shownPart)?.files.find((file) => authorSlug(file.author) === view?.author)?.variant ??
+  defaultVariant(shownPart);
+const variantOf = (part: number, variant = "") =>
+  part === shownPart ? variant === shownVariant : variant === defaultVariant(part);
 const shownTab = view?.tab === "review" && day.review?.[shownPart] ? "review" : "code";
 
 // Each author's place in a reviewed part, shown as a small trophy on their avatar's corner.
@@ -70,7 +74,9 @@ const reviews = parts.flatMap(({ part, files }) => {
   const approaches = [...ranking]
     .sort((a, b) => position(a.author.name) - position(b.author.name))
     .map(({ author, review }) => ({ author, approach: review.approach }));
-  return [{ part, problem: review.problem, scaledInput: review.scaledInput, approaches, ranking }];
+  // Members with no code for this part: they still count, as a 0 (NO_SUBMISSION).
+  const missing = TEAM.filter((member) => !ranking.some((entry) => entry.author.name === member.name));
+  return [{ part, problem: review.problem, scaledInput: review.scaledInput, approaches, ranking, missing }];
 });
 
 // Each member's crowns so far, by criterion: every reviewed day, this one included.
@@ -86,6 +92,7 @@ const todayOf = (name: string) => crownsToday.find((row) => row.author.name === 
   data-preview-frame={day.previewFrame}
   data-view-part={shownPart}
   data-view-variant={shownVariant}
+  data-default-variants={JSON.stringify(Object.fromEntries(PARTS.map((part) => [part, defaultVariant(part)])))}
   data-view-author={view?.author}
   data-view-tab={view?.tab}
 >
@@ -348,23 +355,27 @@ const todayOf = (name: string) => crownsToday.find((row) => row.author.name === 
         )
       }
       {
-        reviews.map(({ part, problem, scaledInput, approaches, ranking }) => (
+        reviews.map(({ part, problem, scaledInput, approaches, ranking, missing }) => (
           <div class="review-part" data-review-part={part} hidden={part !== shownPart}>
             <section aria-labelledby={`problem-${day.number}-${part}`}>
               <h3 id={`problem-${day.number}-${part}`}>The problem</h3>
               <p class="problem"><ReviewText text={problem} /></p>
 
-              <h4>How each of us solved it</h4>
-              <ul class="approaches">
-                {approaches.map(({ author, approach }) => (
-                  <li>
-                    <Avatar author={author} size={24} />
-                    <p>
-                      <strong>{author.name}</strong> <ReviewText text={approach} />
-                    </p>
-                  </li>
-                ))}
-              </ul>
+              {approaches.length > 0 && (
+                <>
+                  <h4>How each of us solved it</h4>
+                  <ul class="approaches">
+                    {approaches.map(({ author, approach }) => (
+                      <li>
+                        <Avatar author={author} size={24} />
+                        <p>
+                          <strong>{author.name}</strong> <ReviewText text={approach} />
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
             </section>
 
             <section aria-labelledby={`ranking-${day.number}-${part}`}>
@@ -453,6 +464,24 @@ const todayOf = (name: string) => crownsToday.find((row) => row.author.name === 
                   </li>
                 ))}
               </ol>
+              {missing.length > 0 && (
+                <ul class="unsent">
+                  {missing.map((author) => (
+                    <li title={`${author.name} sent no code for part ${part}: it counts as a 0 in the ranking`}>
+                      <span class="place">–</span>
+                      <Avatar author={author} size={28} />
+                      <strong class="who">
+                        {author.name}
+                        <small class="ref-note">No code, counts as 0</small>
+                      </strong>
+                      <span class="score">
+                        0.0
+                        <small>/10</small>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </section>
           </div>
         ))
@@ -1651,6 +1680,34 @@ const todayOf = (name: string) => crownsToday.find((row) => row.author.name === 
   .ranked > li.first {
     border-color: var(--ink-soft);
     background: var(--ink-tint);
+  }
+
+  /* Members who sent no code for the part: a 0 in the ranking (NO_SUBMISSION). */
+  .unsent {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 12px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .unsent > li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    border: 1px dashed var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--muted);
+  }
+
+  .unsent .place {
+    color: var(--muted);
+  }
+
+  .unsent .score {
+    margin-left: auto;
   }
 
   /* The reference solution: the bar the team's are measured against. */

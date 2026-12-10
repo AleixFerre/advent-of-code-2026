@@ -26,6 +26,7 @@ Work through the steps in order. Read:
 
 - **Team** (`docs/src/domain/author.ts`, `TEAM`): Aleix (@AleixFerre, the repo owner), Arnau (@zooky12) and Joel (@Apolok99, who writes Java). A new member must be added to `TEAM` first.
 - **Reference**: the solution you write. It is shown with the others and measured against, but never ranked.
+- **No code, no review**: only members who sent code for a part are reviewed and ranked on it. Every part whose statement is out counts, even one no member sent code for: give it a `review.ts` entry with its `problem` and `solutions: {}`. Every member without code for it scores 0 on every criterion there (`NO_SUBMISSION` in `review.ts`), and that 0 counts in their ranking average. Never add a review entry for a member who sent nothing.
 - **Solutions** live in `day-N/dayN-P-author.ts` (or `.java`). N is the day without padding, P is the part (1 or 2), and the author is in lower case.
 - **Site code** for the day lives in `docs/src/days/day-XX/` (XX padded to two digits): `meta.ts`, `review.ts`, `model.ts`, `visualization.ts`, `generator.ts`, `sample.txt`, tests and `og-capture.png`.
 - **Real input**: `day-N/input.txt` is personal and gitignored. Never commit it, never let the site read it and never show its answer on the site. If it's missing, ask the user to save it there.

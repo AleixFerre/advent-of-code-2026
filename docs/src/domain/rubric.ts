@@ -12,7 +12,7 @@ export interface Rule {
   detail: string;
 }
 
-export type PrincipleIcon = "balance" | "blind" | "file" | "inbox" | "receipt" | "one" | "layers";
+export type PrincipleIcon = "balance" | "blind" | "file" | "inbox" | "receipt" | "one" | "layers" | "zero";
 
 /** Rules that hold for every criterion and every member. */
 export const PRINCIPLES: readonly (Rule & { icon: PrincipleIcon })[] = [
@@ -50,6 +50,11 @@ export const PRINCIPLES: readonly (Rule & { icon: PrincipleIcon })[] = [
     icon: "layers",
     label: "Substance over looks",
     detail: "Doc comments and long names earn nothing by just being there.",
+  },
+  {
+    icon: "zero",
+    label: "No code, no points",
+    detail: "A part someone sent no code for counts as a 0 in their ranking average, on every criterion.",
   },
 ];
 
