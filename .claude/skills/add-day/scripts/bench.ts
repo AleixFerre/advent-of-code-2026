@@ -3,7 +3,13 @@
  * `timeMs` is measured: the median of many runs on the real input, after a
  * few warm-up runs, with each solution's own file reading included.
  *
- *   bun .claude/skills/add-day/scripts/bench.ts <day> [--part 1|2] [--only <author>] [--runs 20] [--warmup 3] [--input <file>]
+ *   bun .claude/skills/add-day/scripts/bench.ts <day> [--part 1|2] [--only <author>] [--runs 20] [--warmup 3] [--budget 10] [--input <file>]
+ *
+ * `--budget <seconds>` caps each solution's timing: warm-up stops once it has
+ * used a quarter of the budget, and the measured runs stop once they have used
+ * the whole budget, after at least 5 of them. A slow solution is then timed on
+ * fewer runs instead of holding everything up; the row says how many. 0 turns
+ * the cap off.
  *
  * `--only reference` runs only the files of that author (`dayN-P-reference.ts`):
  * the blind reference writer times its own code without seeing anyone else's.
@@ -30,13 +36,16 @@ const flag = (name: string) => {
 };
 const day = Number(args[0]);
 if (!Number.isInteger(day) || day < 1) {
-  console.error("Usage: bun .claude/skills/add-day/scripts/bench.ts <day> [--part 1|2] [--runs 20] [--warmup 3] [--input <file>]");
+  console.error("Usage: bun .claude/skills/add-day/scripts/bench.ts <day> [--part 1|2] [--only <author>] [--runs 20] [--warmup 3] [--budget 10] [--input <file>]");
   process.exit(1);
 }
 const onlyPart = flag("part");
 const onlyAuthor = flag("only")?.toLowerCase();
 const runs = Number(flag("runs") ?? 20);
 const warmup = Number(flag("warmup") ?? 3);
+const budgetMs = Number(flag("budget") ?? 10) * 1000;
+/** Fewest measured runs a budget can cut a solution down to. */
+const MIN_RUNS = 5;
 
 const root = resolve(import.meta.dir, "../../../..");
 const dayDir = join(root, `day-${day}`);
@@ -70,6 +79,8 @@ interface Row {
   median?: number;
   min?: number;
   max?: number;
+  /** Measured runs, fewer than asked when the budget ran out. */
+  runs?: number;
   note: string;
 }
 
@@ -98,12 +109,19 @@ try {
     const times: number[] = [];
     let error = "";
     try {
-      for (let i = 0; i < warmup; i++) await run();
+      const warmStart = performance.now();
+      for (let i = 0; i < warmup; i++) {
+        await run();
+        if (budgetMs && performance.now() - warmStart > budgetMs / 4) break;
+      }
+      let spent = 0;
       for (let i = 0; i < runs; i++) {
         out = [];
         const start = performance.now();
         await run();
         times.push(performance.now() - start);
+        spent += times.at(-1)!;
+        if (budgetMs && spent >= budgetMs && times.length >= Math.min(MIN_RUNS, runs)) break;
       }
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
@@ -116,7 +134,7 @@ try {
       part,
       answer,
       value: error ? answer : (/-?\d+(?:\.\d+)?(?!.*\d)/.exec(answer)?.[0] ?? answer),
-      ...(times.length ? { median: median(times), min: Math.min(...times), max: Math.max(...times) } : {}),
+      ...(times.length ? { median: median(times), min: Math.min(...times), max: Math.max(...times), runs: times.length } : {}),
       note,
     });
   }
@@ -126,7 +144,7 @@ try {
 }
 
 const ms = (n?: number) => (n === undefined ? "-" : n >= 100 ? n.toFixed(0) : n >= 10 ? n.toFixed(1) : n.toFixed(2));
-console.log(`Day ${day} on ${input} · median of ${runs} runs after ${warmup} warm-up\n`);
+console.log(`Day ${day} on ${input} · median of ${runs} runs after ${warmup} warm-up${budgetMs ? `, at most ${budgetMs / 1000} s per solution` : ""}\n`);
 for (const part of ["1", "2"]) {
   const inPart = rows.filter((r) => r.part === part);
   if (!inPart.length) continue;
@@ -136,7 +154,7 @@ for (const part of ["1", "2"]) {
     const differs = reference && r !== reference && r.value !== reference.value ? "  ≠ reference" : "";
     const ratio = reference?.median && r.median && r !== reference ? `  ${(r.median / reference.median).toFixed(1)}× ref` : "";
     console.log(
-      `  ${r.file.padEnd(24)} ${r.value.padEnd(18)} median ${ms(r.median).padStart(7)} ms  (min ${ms(r.min)}, max ${ms(r.max)})${ratio}${differs}${r.note ? `  · ${r.note}` : ""}`,
+      `  ${r.file.padEnd(24)} ${r.value.padEnd(18)} median ${ms(r.median).padStart(7)} ms  (min ${ms(r.min)}, max ${ms(r.max)}${r.runs !== undefined && r.runs < runs ? `, ${r.runs} runs: budget` : ""})${ratio}${differs}${r.note ? `  · ${r.note}` : ""}`,
     );
   }
   console.log();

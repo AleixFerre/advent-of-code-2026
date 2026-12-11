@@ -36,6 +36,14 @@ For every letter of every part, all four criteria out of 10, each by its rule in
 
   `apply-blind.ts` recomputes it and rejects a mismatch. A con about a slow step names its cause and its time in ms, without naming another letter.
 
+## Your time budget: about 6 minutes, 12 at most
+
+Run `date +%s` when you start. The README already holds every letter's answers on every input, so most of correctness is reading that table.
+
+- **Build only what the table doesn't cover:** one small input per corner case in the statement notes, plus a brute force when you need the right answer to one. Run every letter on each input in one command.
+- **Don't re-time anything:** performance comes from the README's times.
+- **At 12 minutes, write `review.json`** with what you have, and say in your report what you couldn't check.
+
 ## Fairness, before you answer
 
 - **Same weakness, same cost:** if two solutions share a weakness, they lose the same points for it under the same criterion.

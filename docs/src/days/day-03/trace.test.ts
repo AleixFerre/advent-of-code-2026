@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { checkOrder, parseGrid, solve } from "./model";
 import sample from "./sample.txt?raw";
-import { INLINE_CODE, PAIRS_CODE } from "./visualization";
+import { INLINE_CODE, MAIN_CODE, PAIRS_CODE } from "./visualization";
 
 /** Solution files by `part:variant`, as the solution repository names them. */
 const FILES: Record<string, string> = {
@@ -37,6 +37,15 @@ describe("day 3 part 1 alternatives", () => {
 });
 
 describe("day 3 code trace", () => {
+  for (const [part, file] of [[1, "day3-1-aleix.ts"], [2, "day3-2-aleix.ts"]] as const) {
+    test(`every traced line is in ${file}`, async () => {
+      const lines = (await Bun.file(new URL(`../../../../day-3/${file}`, import.meta.url)).text()).split("\n");
+      for (const text of Object.values(MAIN_CODE[part])) {
+        expect({ text, count: lines.filter((line) => line.includes(text)).length }).toEqual({ text, count: 1 });
+      }
+    });
+  }
+
   for (const [key, code] of Object.entries(INLINE_CODE)) {
     test(`every traced line is in ${FILES[key]}`, async () => {
       const lines = (await Bun.file(new URL(`../../../../day-3/${FILES[key]}`, import.meta.url)).text()).split("\n");

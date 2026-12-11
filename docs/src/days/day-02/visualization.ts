@@ -2700,48 +2700,77 @@ function walkTrace(walk: Walk, s: Stream, t: number, code: WalkCode): Trace {
   return { line: code.added, vars: code.vars({ walk, i: landed - 1, done: true }) };
 }
 
+/** The lines of Aleix's part 2, `day-2/day2-2-aleix.ts`, that the trace points at. */
+export const ORDER_CODE = {
+  start: "const moves",
+  first: "frequencies.set(num, 1)",
+  again: "frequencies.set(num, current + 1)",
+  push: "indexAmount.push",
+  probe: "const possible = (currentPos + distance) % size",
+  hit: "if (frequencies.has(possible))",
+  remove: "frequencies.delete(currentPos)",
+  move: "currentPos = nextPos",
+  stop: "while (currentPos !== -1)",
+  sumInit: "let sum: number = 0",
+  laps: "sum += amount * totalColors",
+  hasNext: "if (next)",
+  jump: "sum += ((next[0] - index",
+  print: "console.log(sum)",
+};
+
 /** Part 2's summing loop over `indexAmount` in `day-2/day2-2-aleix.ts`. */
 function sumTrace(groups: Group[], schedule: Schedule, t: number): Trace {
   const k = schedule.rows.findLastIndex((times) => t >= times.lapAt);
-  if (k < 0) return { line: "let sum: number = 0", vars: { sum: 0 } };
+  if (k < 0) return { line: ORDER_CODE.sumInit, vars: { sum: 0 } };
   const group = groups[k]!;
   const times = schedule.rows[k]!;
   const base = { i: k, index: colorVar(group.pos), amount: group.amount };
   if (t < times.jumpAt) {
     const sum = t >= times.lapAt + LAP_SPIN ? group.sumAfterLaps : group.sumBefore;
-    return { line: "sum += amount * totalColors", vars: { ...base, sum } };
+    return { line: ORDER_CODE.laps, vars: { ...base, sum } };
   }
-  if (group.next === -1) return { line: "if (next)", vars: { ...base, next: "undefined", sum: group.sumAfter } };
+  if (group.next === -1) return { line: ORDER_CODE.hasNext, vars: { ...base, next: "undefined", sum: group.sumAfter } };
   const sum = t >= times.jumpAt + JUMP_SPIN ? group.sumAfter : group.sumAfterLaps;
-  return { line: "sum += ((next[0] - index", vars: { ...base, "next[0]": colorVar(group.next), sum } };
+  return { line: ORDER_CODE.jump, vars: { ...base, "next[0]": colorVar(group.next), sum } };
 }
+
+/** The lines of Arnau's part 2, `day-2/day2-2-arnau.ts`, that the trace points at. */
+export const ALT_CODE = {
+  start: "const input",
+  count: "input.forEach",
+  entries: "const arrCount",
+  init: "var edgecase = 0",
+  empty: "if (arrCount[i][1] == 0)",
+  full: "else break",
+  print: "console.log((input.length",
+};
 
 /** `day-2/day2-2-arnau.ts`. */
 function altTrace(model: Day2Model, schedule: Schedule, t: number): Trace {
   const alt = model.alt!;
   if (t >= schedule.sumStart) {
     return {
-      line: "console.log((input.length",
+      line: ALT_CODE.print,
       vars: { "input.length": alt.n, edgecase: alt.edgecase },
     };
   }
   const c = schedule.count!;
   if (t < schedule.scanStart) {
     const spawned = spawnedBy(c, t);
-    if (spawned === 0) return { line: "const input" };
+    if (spawned === 0) return { line: ALT_CODE.start };
     const i = spawned - 1;
     const a = model.input[i]!;
-    return { line: "input.forEach", vars: { a: COLORS[a]!, "leterCount.get(a)": model.count!.slotOf[i]! + 1 } };
+    return { line: ALT_CODE.count, vars: { a: COLORS[a]!, "leterCount.get(a)": model.count!.slotOf[i]! + 1 } };
   }
   const j = schedule.scan.findLastIndex((at) => t >= at);
   if (j < 0) {
-    if (t < schedule.scanStart + SCAN_LEAD / 2) return { line: "const arrCount", vars: { "arrCount.length": AMOUNT } };
-    return { line: "var edgecase = 0", vars: { edgecase: 0 } };
+    if (t < schedule.scanStart + SCAN_LEAD / 2) return { line: ALT_CODE.entries, vars: { "arrCount.length": AMOUNT } };
+    return { line: ALT_CODE.init, vars: { edgecase: 0 } };
   }
   const probe = alt.probes[j]!;
   const edgecase = alt.probes.slice(0, j + 1).reduce((e, p) => (p.empty ? p.i : e), 0);
   const vars = { i: probe.i, "arrCount[i]": `[${COLORS[probe.i]}, ${probe.count}]`, edgecase };
-  return { line: probe.empty ? "if (arrCount[i][1] == 0)" : "else break", vars };
+  return { line: probe.empty ? ALT_CODE.empty : ALT_CODE.full, vars };
 }
 
 /** The lines of the reference's part 2, `day-2/day2-2-reference.ts`. */
@@ -2842,18 +2871,18 @@ function trace(scene: Scene, t: number): Trace {
     if (t < s.start) return { line: code.prepare && t >= s.start / 2 ? code.prepare : code.start };
     return walkTrace(model.walk, s, t, code);
   }
-  if (t >= schedule.sumStart) return { line: "console.log(sum)", vars: { sum: model.total } };
+  if (t >= schedule.sumStart) return { line: ORDER_CODE.print, vars: { sum: model.total } };
 
   const c = schedule.count!;
 
   if (t < schedule.orderStart) {
     const spawned = spawnedBy(c, t);
-    if (spawned === 0) return { line: "const moves" };
+    if (spawned === 0) return { line: ORDER_CODE.start };
     const i = spawned - 1;
     const slot = model.count!.slotOf[i]!;
     const distinct = model.count!.firstOf.filter((f) => f >= 0 && f < spawned).length;
     return {
-      line: slot === 0 ? "frequencies.set(num, 1)" : "frequencies.set(num, current + 1)",
+      line: slot === 0 ? ORDER_CODE.first : ORDER_CODE.again,
       vars: { num: colorVar(model.input[i]!), current: slot === 0 ? "undefined" : slot, "frequencies.size": distinct },
     };
   }
@@ -2864,20 +2893,20 @@ function trace(scene: Scene, t: number): Trace {
     const times = schedule.order[Math.max(0, k)]!;
     const base = { currentPos: colorVar(step.pos) };
     if (t < (times.probeAt[0] ?? times.deleteAt)) {
-      return { line: "indexAmount.push", vars: { ...base, currentAmountHere: step.amount } };
+      return { line: ORDER_CODE.push, vars: { ...base, currentAmountHere: step.amount } };
     }
     if (t < times.deleteAt) {
       const j = times.probeAt.findLastIndex((at) => t >= at);
       const probe = step.probes[j]!;
       return {
-        line: probe.found ? "if (frequencies.has(possible))" : "const possible = (currentPos + distance) % size",
+        line: probe.found ? ORDER_CODE.hit : ORDER_CODE.probe,
         vars: { ...base, distance: probe.distance, possible: colorVar(probe.possible) },
       };
     }
     const nextPos = step.next === -1 ? -1 : colorVar(step.next);
-    if (t < times.moveAt) return { line: "frequencies.delete(currentPos)", vars: { ...base, nextPos } };
+    if (t < times.moveAt) return { line: ORDER_CODE.remove, vars: { ...base, nextPos } };
     return {
-      line: step.next === -1 ? "while (currentPos !== -1)" : "currentPos = nextPos",
+      line: step.next === -1 ? ORDER_CODE.stop : ORDER_CODE.move,
       vars: { currentPos: nextPos },
     };
   }

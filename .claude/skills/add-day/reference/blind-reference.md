@@ -23,6 +23,14 @@ You are writing the reference solution to one Advent of Code day, from the state
 - **Readable:** small named helpers, and a block comment that explains the key insight. A comment says why, never repeats the code.
 - **Idiomatic TypeScript:** no habit from the rubric's TypeScript list.
 
+## Your time budget: about 8 minutes, 15 at most
+
+Run `date +%s` when you start. Check it again before every new round of optimizing or polishing.
+
+- **Stop optimizing when both hold:** your solution matches your brute force on every corner case the statement allows, and its algorithm has the best complexity you can name. Stop there; don't chase constant factors or gains under 20%. The review grades the team against the fastest solution of the part, so a heavily tuned reference doesn't make anyone's grade fairer.
+- **Keep the scaled input quick to time:** about 10× the real one, which is enough. If your own solution takes more than a few seconds on it, the slower solutions will take minutes, so shrink it.
+- **At 15 minutes, stop and report what you have,** with what's left to check. A correct, clear reference on time is worth more than a faster one late: the review and everything after it wait for you.
+
 ## The file's shape
 
 Each part is its own self-contained file:

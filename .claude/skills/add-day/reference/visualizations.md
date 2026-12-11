@@ -2,6 +2,38 @@
 
 Each day has one canvas visualization. Every solution file of a part is a **variant** of it, and the replay must follow **that file's code exactly**. The point is to compare proposals, so the differences between them must show on screen. When two replays look alike, it must be because the two pieces of code really do the same thing.
 
+## Working as the day's visualization agent
+
+The visualization is built by its own agent, one per day. It starts as soon as the team's code is transcribed and registered, in parallel with the reference and the review. Its prompt gives:
+
+- the day number and its solution files;
+- the scratchpad folder to work in;
+- the dev server's URL, which the main session already started. **Never start another server**: use the one you were given.
+
+**Your time budget: about 15 minutes, 25 at most.** Run `date +%s` when you start, and check it before each new round of fixes.
+
+**Work in this order:**
+
+1. **`sample.txt`, `generator.ts` and `generator.test.ts` first.** The blind review's inputs come from the generator, so the review waits for it. Make the test pass before you move on.
+2. **The team's variants:** model, trace, drawing and tests, one variant at a time, each audited against its file (below).
+3. **The reference's variant.** Its file may not exist yet when you start. The main session sends you a message when it lands. If you finish everything else first, report back and say the reference variant is still to do. Never invent it.
+
+**Keep checks cheap while you iterate:**
+
+- **Tests:** run your day's tests only, `cd docs && bun test src/days/day-XX`.
+- **`npx astro check`:** run it once, before you hand back. Report only errors in your own day's files: other days may be mid-change by other agents.
+- **`og:capture`:** never run it. It builds the whole site, and the main session runs it once at the end.
+- **Screenshots:** one fixed round of `shot.mjs` (see [Verify](#verify)), then re-shoot only what you changed.
+
+**Report back in about 10 lines:**
+
+- what each variant shows that's distinctive;
+- the answers the replay shows on the sample, which must equal the bench's;
+- anything you couldn't make faithful;
+- the paths of the screenshots that show a problem, if any.
+
+Never paste full screenshots or test logs: the main session coordinates every day at once and needs its context.
+
 **Read first:**
 - `docs/README.md`: the contract, options, timelines, sound, inputs and link previews.
 - `docs/src/domain/visualization.ts`: `VizContext`, `Timeline`, `Trace`, `Chapter`.
@@ -108,10 +140,22 @@ Then compare that list with the model (candidates, order, total), the drawing (l
 ## Verify
 
 ```sh
-cd docs && bun test && npx astro check          # all tests pass, 0 errors
-node ../.claude/skills/add-day/scripts/shot.mjs http://localhost:4321/day/N/part/P/<variant>/ <scratchpad>/vP.png 2500 4000
-node ../.claude/skills/add-day/scripts/shot.mjs http://localhost:4321/day/N/part/P/ <scratchpad>/race.png 8000 --pick race   # an option other than the default
-bun run og:capture                              # after any visualization change: refresh og-capture.png
+cd docs && bun test src/days/day-XX             # while iterating; then once: npx astro check
+node ../.claude/skills/add-day/scripts/shot.mjs <server>/day/N/part/P/<variant>/ <scratchpad>/vP.png 2500 4000
+node ../.claude/skills/add-day/scripts/shot.mjs <server>/day/N/part/P/ <scratchpad>/race.png 8000 --pick race   # an option other than the default
 ```
 
-Look at every variant of both parts, on the sample and on a generated input, in both light and `--dark`. Check that there are no page errors, that the highlighted line follows the animation, that the variables use the file's own names, and that the final answer equals what the bench printed for that file on the same input.
+**The screenshot round**, about 12 shots for a day with four authors:
+
+- every variant of both parts on the sample, mid-run and at the end (two waits in one call);
+- each part on one generated input (`--pick` it);
+- one variant in `--dark`.
+
+Look at each shot yourself. Check that:
+
+- there are no page errors;
+- the highlighted line follows the animation;
+- the variables use the file's own names;
+- the final answer equals what the bench printed for that file on the same input.
+
+After fixing something, re-shoot only the pages it touches. The main session refreshes `og-capture.png` (`bun run og:capture`) once all the days of the run are done.

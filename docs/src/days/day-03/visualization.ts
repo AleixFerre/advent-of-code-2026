@@ -1001,6 +1001,24 @@ function chapters(schedule: Schedule): Chapter[] {
   ];
 }
 
+/** The lines of Aleix's `day3-1-aleix.ts` and `day3-2-aleix.ts` the trace points at, by part. */
+export const MAIN_CODE = {
+  1: {
+    start: "let total = 0",
+    point: "if (!isPoint(table, i, j)) continue;",
+    check: "if (makesSquare(table, i, j, size))",
+    found: "total++",
+    end: "console.log(total)",
+  },
+  2: {
+    start: "let total = 0",
+    point: "if (!isPoint(table, i, j)) continue;",
+    check: "if (makesSquare(table, i, j, size, rotation))",
+    found: "total++",
+    end: "console.log(total)",
+  },
+} as const;
+
 /**
  * Which line of `day-3/day3-1-aleix.ts` (or `day3-2-aleix.ts`) is running at `t`, matched by
  * its text: the corner checks while a candidate is on screen, `total++` right
@@ -1011,22 +1029,23 @@ function trace(scene: Scene, t: number): Trace {
   if (model.pairs) return pairsTrace(scene, t);
   const inline = INLINE_CODE[`${model.part}:${model.variant}`];
   if (inline) return inlineTrace(scene, t, inline);
+  const code = MAIN_CODE[model.part];
   const found = lastAtOrBefore(schedule.foundAt, t) + 1;
-  if (t >= schedule.scanEnd) return { line: "console.log(total)", vars: { total: found } };
+  if (t >= schedule.scanEnd) return { line: code.end, vars: { total: found } };
 
   const scan = scanAt(model, schedule, t);
-  if (scan.k < 0) return { line: "let total = 0", vars: { total: 0 } };
+  if (scan.k < 0) return { line: code.start, vars: { total: 0 } };
   const base = model.bases[scan.k]!;
   const at = { i: base.row, j: base.col };
-  if (scan.candidate === undefined) return { line: "if (!isPoint(table, i, j)) continue;", vars: { ...at, total: found } };
+  if (scan.candidate === undefined) return { line: code.point, vars: { ...at, total: found } };
 
   const { size, rotation } = candidateAt(model, base, scan.candidate)!;
   const vars: Record<string, number> = model.part === 1 ? { ...at, size, total: found } : { ...at, size, rotation, total: found };
   // `total++`: on the sample for the rest of the step that found a square, in a sweep for a blink.
   const last = found > 0 ? model.squares[found - 1]! : undefined;
   const justFound = last?.base === scan.k && (detail ? last.candidate === scan.candidate : t - schedule.foundAt[found - 1]! < 0.1);
-  if (justFound) return { line: "total++", vars };
-  return { line: model.part === 1 ? "if (makesSquare(table, i, j, size))" : "if (makesSquare(table, i, j, size, rotation))", vars };
+  if (justFound) return { line: code.found, vars };
+  return { line: code.check, vars };
 }
 
 /**

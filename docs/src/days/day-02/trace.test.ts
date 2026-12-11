@@ -4,7 +4,7 @@ import generator from "./generator";
 import { AMOUNT, COLORS, parseMoves, solve } from "./model";
 import sample from "./sample.txt?raw";
 import sampleEdge from "./sample-edge.txt?raw";
-import { LOWEST_CODE, SIM_CODE, WALK_CODES } from "./visualization";
+import { ALT_CODE, LOWEST_CODE, ORDER_CODE, SIM_CODE, WALK_CODES } from "./visualization";
 
 /** Part 1's solution files by variant, as the solution repository names them. */
 const PART1_FILES: Record<string, string> = {
@@ -37,6 +37,14 @@ describe("day 2 code trace", () => {
 
   test("every traced line is in day2-2-joel.java", async () => {
     await expectOnce("day2-2-joel.java", Object.values(SIM_CODE));
+  });
+
+  test("every traced line is in day2-2-aleix.ts", async () => {
+    await expectOnce("day2-2-aleix.ts", Object.values(ORDER_CODE));
+  });
+
+  test("every traced line is in day2-2-arnau.ts", async () => {
+    await expectOnce("day2-2-arnau.ts", Object.values(ALT_CODE));
   });
 
   test("every traced line is in day2-2-reference.ts", async () => {
